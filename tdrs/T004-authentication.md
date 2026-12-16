@@ -1,0 +1,35 @@
+# T004 — Authentication
+
+## Status
+
+**Accepted** (13 Dec 2026, lumidren and Omar). Written by Omar (backend). 
+
+## Decision
+
+- **Token & sliding expiry:** JWT (HS256) via **PyJWT `2.15.1`** with `sub` (admin ID), `jti` (UUID), `iat`, `auth_time` (sign-in time) and `exp` (`JWT_EXPIRE_MINUTES=120`, 2-hour sliding inactivity window: active requests refresh the cookie's `exp` while keeping the same `jti`; automatic 30-second live polls — `/live` calls without `?opened=true`, `tdrs/T005` — never refresh it)
+- **Session cap:** whatever the activity, a session ends 12 hours after sign-in (`JWT_MAX_SESSION_HOURS=12`, checked against `auth_time`), so a token can't be kept alive for ever by sliding.
+- **Endpoints & transport:** `POST /api/v1/auth/login` (trims/lowercases email), `POST /api/v1/auth/logout`, and `GET /api/v1/auth/me` (`id`, `full_name`, `email`). Stored in an `HttpOnly`, `SameSite=Lax` cookie (`maatora_access_token`; `COOKIE_SECURE=false` on local HTTP, `true` over HTTPS), with `Cache-Control: no-store` on authenticated responses. Login returns the admin's details, never the token itself. `Authorization: Bearer` is accepted only when `ALLOW_BEARER_AUTH=true` (API tests), which is off by default.
+- **CSRF guard (Origin check):** every `POST`, `PATCH` and `DELETE` — login, logout and multipart uploads included — must carry an `Origin` header equal to `FRONTEND_ORIGIN` (or, if `Origin` is missing, a `Referer` whose parsed `scheme://host[:port]` origin equals `FRONTEND_ORIGIN`, never a naive string prefix). Otherwise the API answers `403 BAD_ORIGIN` and changes nothing. Cookie-authenticated `GET /api/v1/shipments/{id}/live` calls additionally enforce `Sec-Fetch-Site: same-origin` (when present), non-navigate `Sec-Fetch-Mode`, and `X-Requested-With: fetch` (`tdrs/T005`).
+- **Revocation, active check & expiry code:** Every protected request verifies signature/`exp` (returning `401` with `SESSION_EXPIRED` on `ExpiredSignatureError` or a passed session cap vs `UNAUTHENTICATED` otherwise), checks `jti` is not in PostgreSQL `revoked_tokens`, verifies `admin_users.is_active = true`, and rejects tokens where `admin_users.password_changed_at IS NOT NULL AND auth_time < password_changed_at` with `401 SESSION_EXPIRED`
+- **Password hashing:** Argon2id via **pwdlib `0.4.2`** + **argon2-cffi `25.1.0`**
+- **Sign-in lock (`P002` rule 8):** a `sign_in_attempts` table keeps, per normalised email, the number of wrong tries in a row and `locked_until`. The 5th wrong try in a row locks that email for 15 minutes; while locked, login still runs one Argon2 check (against the dummy hash below, so the answer takes the usual time) and answers the same `401` "Invalid email or password", even for the right password. Unknown emails are counted and locked too, so the lock reveals nothing. A successful sign-in resets the count. The row is updated with `SELECT ... FOR UPDATE`, so parallel tries can't slip past the limit.
+- **Admins and passwords (`P002` rules 9–11):** there is no admin API. Admins are created by the seed or the backend command, and deactivated or given a new password only with that command (`tdrs/T008`). Both go through the same check, which requires a full name and refuses a password under 10 characters or without both a letter and a number.
+- **Equal-time failed sign-ins:** when the email is unknown or the admin is deactivated, login still verifies the password against a fixed dummy Argon2 hash before answering, so every failed sign-in takes the same time and timing doesn't reveal which emails exist (`P002`).
+
+## Why
+
+- **PyJWT `2.15.1` + sliding 2-hour expiry *(vs external auth SaaS or fixed expiry)*:** Zero-service local auth that carries admin identity (`sub`) for logs (`P008`, `P011`), matches `P002`'s 2-hour inactivity rule without interrupting active admins, and still expires idle live-tracking tabs.
+- **`HttpOnly`, `SameSite=Lax` cookie *(vs `localStorage` Bearer)*:** `HttpOnly` stops JavaScript (and so XSS) from reading the token, and lets authenticated PDF links (`P004`, `P009`) open directly in browser tabs without tokens in URLs. `SameSite=Lax` stops other *websites* from sending change requests with the cookie. It does **not** separate `localhost` ports: the port is not part of the "site", so any page on any `localhost` port counts as same-site. That is why the Origin check above is needed as well.
+- **Origin check *(vs CSRF tokens)*:** Every browser this dashboard supports sends `Origin` on change requests, so one middleware check covers every route with no token to store or send, including multipart uploads, which a simple HTML form could otherwise post.
+- **`revoked_tokens` + live `is_active` check *(vs stateless-only JWT)*:** Required by `P002` — cuts off access immediately on logout or deactivation instead of waiting for expiry.
+- **Explicit `SESSION_EXPIRED`, `Cache-Control: no-store` & unified login `401`:** Lets lumidren's UI show a clear sign-in-again notice on expiry (`P002`), blocks stale browser Back views (`P002`), and returns `"Invalid email or password"` without leaking account existence (`P002`). The dummy-hash check closes the same leak through response time.
+- **Argon2id via `pwdlib 0.4.2` *(vs deprecated `passlib`)*:** OWASP-recommended password hash with clean Python `3.13` support.
+
+## Consequences
+
+- **Frontend contract:** lumidren's UI sends requests through the Vite proxy (`tdrs/T001`), calls `GET /api/v1/auth/me` on reload, and redirects to sign-in on `401` (showing the expiry notice on `SESSION_EXPIRED`). On sign-out and on any `401` it calls `queryClient.clear()` before showing the sign-in screen: `no-store` stops the *browser* cache, but TanStack Query keeps data in memory, and without clearing it Back would show the last pages (`P002`).
+- **No CORS in development:** the proxy keeps the UI and API on one origin. If the UI is ever served from a different origin, CORS allows only `FRONTEND_ORIGIN`, with credentials.
+- **Trade-off:** Every protected request executes one lightweight indexed DB lookup (`admin_users` + `revoked_tokens`), negligible for internal staff traffic and required for `P002`.
+- **Session length decided here:** 2 hours without activity ends the session, and 12 hours after sign-in ends it whatever happens (`P002` rule 6).
+- **Lock trade-off:** anyone who knows an admin's email can keep that admin locked out by typing wrong passwords. For an internal dashboard on a local machine that is acceptable; IP-based rate limiting and per-email+IP lockout must front `/api/v1/auth/login` before any non-local exposure. Every failed sign-in and every lock is logged (`P013`, `tdrs/T009`), so this would show.
+- **Secrets & setup:** `JWT_SECRET_KEY` comes from `.env` (never committed) and must be at least 32 random bytes, checked at startup by pydantic-settings (`tdrs/T007`); on logout, `revoked_tokens.expires_at` stores `auth_time + 12h` (the hard session cap, never the sliding `exp`, so pruning can never resurrect a refreshed copy of the same `jti`), and expired `revoked_tokens` rows are pruned on login/logout; no public sign-up exists (initial admins are seeded, `tdrs/T008`).
