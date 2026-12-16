@@ -1,0 +1,10 @@
+node_modules/
+.venv/
+__pycache__/
+.env
+.env.*
+!.env.example
+backend/uploads/
+*.log
+.DS_Store
+CLAUDE.local.md
