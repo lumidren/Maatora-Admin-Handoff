@@ -1,0 +1,209 @@
+"""Static AST enforcement of the four-layer backend dependency rules (architecture.md)."""
+
+import ast
+from pathlib import Path
+
+APP_ROOT = Path(__file__).resolve().parents[1] / "app"
+
+_ALLOWED_CORE_BY_LAYER: dict[str, frozenset[str]] = {
+    "actions": frozenset(
+        {
+            "app.core.auth",
+            "app.core.database",
+            "app.core.errors",
+            "app.core.logging",
+            "app.core.settings",
+        }
+    ),
+    "cli": frozenset(
+        {
+            "app.core.auth",
+            "app.core.database",
+            "app.core.errors",
+            "app.core.logging",
+            "app.core.settings",
+        }
+    ),
+    "services": frozenset(
+        {
+            "app.core.auth",
+            "app.core.database",
+            "app.core.errors",
+            "app.core.logging",
+            "app.core.settings",
+        }
+    ),
+    "repositories": frozenset(
+        {
+            "app.core.database",
+            "app.core.errors",
+            "app.core.settings",
+        }
+    ),
+    "models": frozenset(
+        {
+            "app.core.database",
+        }
+    ),
+    "main": frozenset(
+        {
+            "app.core.auth",
+            "app.core.database",
+            "app.core.errors",
+            "app.core.logging",
+            "app.core.settings",
+        }
+    ),
+}
+
+_ALLOWED_APP_PREFIXES_BY_LAYER: dict[str, tuple[str, ...]] = {
+    "actions": ("app.actions", "app.services", "app.schemas", "app.core"),
+    "cli": ("app.cli", "app.services", "app.schemas", "app.core"),
+    "services": ("app.services", "app.repositories", "app.schemas", "app.core"),
+    "repositories": ("app.repositories", "app.models", "app.schemas", "app.core"),
+    "models": ("app.models", "app.core"),
+    "main": ("app.main", "app.actions", "app.services", "app.schemas", "app.core"),
+}
+
+_FORBIDDEN_EXTERNAL_BY_LAYER: dict[str, frozenset[str]] = {
+    "services": frozenset({"fastapi", "starlette"}),
+    "repositories": frozenset({"fastapi", "starlette"}),
+    "models": frozenset({"fastapi", "starlette"}),
+}
+
+
+def _classify_layer(rel_path: Path) -> str | None:
+    parts = rel_path.parts
+    if not parts:
+        return None
+    if len(parts) == 1:
+        if parts[0] == "main.py":
+            return "main"
+        if parts[0] == "cli.py":
+            return "cli"
+        return None
+    top_dir = parts[0]
+    if top_dir in {"actions", "services", "repositories", "models"}:
+        return top_dir
+    return None
+
+
+def _extract_imported_modules(source: str, filename: str) -> list[tuple[int, str]]:
+    tree = ast.parse(source, filename=filename)
+    imports: list[tuple[int, str]] = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                imports.append((node.lineno, alias.name))
+        elif isinstance(node, ast.ImportFrom):
+            if node.level > 0:
+                imports.append((node.lineno, "<relative>"))
+                continue
+            if node.module:
+                imports.append((node.lineno, node.module))
+    return imports
+
+
+def check_source_for_layer_violations(source: str, rel_path: Path) -> list[str]:
+    """Return a list of architecture layer violation messages for one Python module."""
+    layer = _classify_layer(rel_path)
+    if layer is None:
+        return []
+
+    violations: list[str] = []
+    allowed_prefixes = _ALLOWED_APP_PREFIXES_BY_LAYER[layer]
+    allowed_core = _ALLOWED_CORE_BY_LAYER[layer]
+    forbidden_external = _FORBIDDEN_EXTERNAL_BY_LAYER.get(layer, frozenset())
+
+    for lineno, module in _extract_imported_modules(source, str(rel_path)):
+        if module == "<relative>":
+            violations.append(
+                f"{rel_path}:{lineno}: relative imports are disallowed; use absolute app.* imports"
+            )
+            continue
+
+        top_pkg = module.split(".", 1)[0]
+        if top_pkg in forbidden_external:
+            violations.append(f"{rel_path}:{lineno}: layer '{layer}' must not import '{module}'")
+            continue
+
+        if module == "app" or module.startswith("app."):
+            if not any(
+                module == prefix or module.startswith(f"{prefix}.") for prefix in allowed_prefixes
+            ):
+                violations.append(f"{rel_path}:{lineno}: layer '{layer}' cannot import '{module}'")
+                continue
+
+            if module == "app.core" or module.startswith("app.core."):
+                core_parts = module.split(".")
+                core_submodule = ".".join(core_parts[:3])
+                if core_submodule not in allowed_core:
+                    violations.append(
+                        f"{rel_path}:{lineno}: layer '{layer}' cannot import '{module}'"
+                    )
+
+    return violations
+
+
+def check_directory_for_layer_violations(app_root: Path = APP_ROOT) -> list[str]:
+    """Scan all Python modules under ``app/`` and return every layer violation."""
+    violations: list[str] = []
+    for py_file in sorted(app_root.rglob("*.py")):
+        rel_path = py_file.relative_to(app_root)
+        source = py_file.read_text(encoding="utf-8")
+        violations.extend(check_source_for_layer_violations(source, rel_path))
+    return violations
+
+
+def test_clean_codebase_has_no_layer_violations() -> None:
+    """Every module in backend/app/ obeys the four-layer dependency rules."""
+    violations = check_directory_for_layer_violations(APP_ROOT)
+    assert violations == [], "Architecture layer violations found:\n" + "\n".join(violations)
+
+
+def test_layer_checker_rejects_forbidden_cross_layer_imports() -> None:
+    """The checker catches layer skips, upward imports, and forbidden core submodules."""
+    forbidden_cases = [
+        (Path("actions/truck_actions.py"), "from app.repositories import truck_repository\n"),
+        (Path("actions/truck_actions.py"), "from app.models import truck\n"),
+        (Path("cli.py"), "from app.repositories import admin_repository\n"),
+        (Path("services/truck_service.py"), "from app.models import truck\n"),
+        (Path("services/truck_service.py"), "from app.actions import truck_actions\n"),
+        (Path("services/truck_service.py"), "from fastapi import HTTPException\n"),
+        (Path("repositories/truck_repository.py"), "from app.services import truck_service\n"),
+        (Path("repositories/truck_repository.py"), "from app.core.auth import require_admin\n"),
+        (Path("models/truck.py"), "from app.repositories import truck_repository\n"),
+        (Path("main.py"), "from app.repositories import truck_repository\n"),
+    ]
+    for rel_path, source in forbidden_cases:
+        violations = check_source_for_layer_violations(source, rel_path)
+        assert violations, f"Expected violation for {rel_path}: {source!r}"
+
+
+def test_layer_checker_allows_valid_intra_layer_and_allowlisted_core_imports() -> None:
+    """Valid intra-layer imports and explicit core allowlist imports pass."""
+    valid_cases = [
+        (
+            Path("actions/truck_actions.py"),
+            "from app.actions import file_upload\n"
+            "from app.services import truck_service\n"
+            "from app.schemas.base import PaginationParams\n"
+            "from app.core.database import get_db\n"
+            "from app.core.auth import require_admin\n",
+        ),
+        (
+            Path("services/truck_service.py"),
+            "from app.services import activity_service\n"
+            "from app.repositories import truck_repository\n"
+            "from app.core.errors import EditConflictError\n",
+        ),
+        (
+            Path("repositories/truck_repository.py"),
+            "from app.repositories.query_utils import escape_ilike\n"
+            "from app.models import truck\n"
+            "from app.core.database import Base\n"
+            "from app.core.errors import AlreadyExistsError\n",
+        ),
+    ]
+    for rel_path, source in valid_cases:
+        assert check_source_for_layer_violations(source, rel_path) == []
