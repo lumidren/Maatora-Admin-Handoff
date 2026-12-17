@@ -1,0 +1,132 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 580" width="1200" height="580" role="img" aria-labelledby="title">
+  <title id="title">Figure 1 · Four layers, each calls only the one below</title>
+  <defs>
+    <style>
+      .font { font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif; }
+      .group-title { font-size: 15px; font-weight: 700; fill: #111111; }
+      .box-title { font-size: 16px; font-weight: 700; fill: #111111; }
+      .box-sub { font-size: 13.5px; font-weight: 400; fill: #555555; }
+      .box-code { font-size: 13.5px; font-weight: 500; fill: #555555; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+      .warn-sub { font-size: 14px; font-weight: 400; fill: #784912; }
+      .warn-code { font-size: 14px; font-weight: 500; fill: #784912; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+      .red-label { font-size: 14px; font-weight: 500; fill: #B91C1C; }
+      .pill-text { font-size: 14.5px; font-weight: 700; fill: #111111; }
+      .edge-label { font-size: 13.5px; font-weight: 700; fill: #111111; }
+      .section-label { font-size: 14.5px; font-weight: 700; fill: #111111; }
+    </style>
+    <marker id="arrow" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 9 5 L 0 9 z" fill="#111111"/>
+    </marker>
+    <marker id="arrow-red" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 9 5 L 0 9 z" fill="#C53030"/>
+    </marker>
+  </defs>
+
+  <rect width="1200" height="580" fill="#FFFFFF"/>
+
+  <!-- Frontend Group -->
+  <rect x="30" y="34" width="380" height="294" rx="12" fill="#F8F8F8" stroke="#D4D4D4" stroke-width="1.5"/>
+  <text x="48" y="64" class="font group-title">Frontend · React 19 + TypeScript 6</text>
+
+  <!-- 1 · Presentation -->
+  <rect x="48" y="96" width="160" height="164" rx="10" fill="#FFFFFF" stroke="#1A1A1A" stroke-width="1.8"/>
+  <text x="128" y="138" text-anchor="middle" class="font box-title">1 · Presentation</text>
+  <text x="128" y="164" text-anchor="middle" class="box-code">pages/</text>
+  <text x="128" y="184" text-anchor="middle" class="box-code">components/</text>
+  <text x="128" y="206" text-anchor="middle" class="font box-sub">shows data,</text>
+  <text x="128" y="226" text-anchor="middle" class="font box-sub">collects input</text>
+
+  <!-- Arrow 1 -> 2FE -->
+  <line x1="208" y1="178" x2="229" y2="178" stroke="#111111" stroke-width="2" marker-end="url(#arrow)"/>
+
+  <!-- 2 · Actions (Frontend) -->
+  <rect x="232" y="96" width="160" height="164" rx="10" fill="#FFFFFF" stroke="#1A1A1A" stroke-width="1.8"/>
+  <text x="312" y="138" text-anchor="middle" class="font box-title">2 · Actions</text>
+  <text x="312" y="164" text-anchor="middle" class="box-code">api/</text>
+  <text x="312" y="186" text-anchor="middle" class="font box-sub">the only code</text>
+  <text x="312" y="206" text-anchor="middle" class="font box-sub">that calls</text>
+  <text x="312" y="226" text-anchor="middle" class="font box-sub">the server</text>
+
+  <!-- Backend Group -->
+  <rect x="450" y="34" width="548" height="294" rx="12" fill="#F8F8F8" stroke="#D4D4D4" stroke-width="1.5"/>
+  <text x="468" y="64" class="font group-title">Backend · FastAPI + Python 3.13</text>
+
+  <!-- HTTP Arrow -->
+  <line x1="392" y1="178" x2="465" y2="178" stroke="#111111" stroke-width="2" marker-end="url(#arrow)"/>
+  <text x="430" y="166" text-anchor="middle" class="font edge-label">HTTP</text>
+
+  <!-- 2 · Actions (Backend) -->
+  <rect x="468" y="96" width="160" height="164" rx="10" fill="#FFFFFF" stroke="#1A1A1A" stroke-width="1.8"/>
+  <text x="548" y="138" text-anchor="middle" class="font box-title">2 · Actions</text>
+  <text x="548" y="164" text-anchor="middle" class="box-code">*_actions.py</text>
+  <text x="548" y="186" text-anchor="middle" class="font box-sub">checks input</text>
+  <text x="548" y="206" text-anchor="middle" class="font box-sub">and sign-in,</text>
+  <text x="548" y="226" text-anchor="middle" class="font box-sub">calls one service</text>
+
+  <!-- Arrow 2BE -> 3 -->
+  <line x1="628" y1="178" x2="641" y2="178" stroke="#111111" stroke-width="2" marker-end="url(#arrow)"/>
+
+  <!-- 3 · Services -->
+  <rect x="644" y="96" width="160" height="164" rx="10" fill="#FFFFFF" stroke="#1A1A1A" stroke-width="1.8"/>
+  <text x="724" y="138" text-anchor="middle" class="font box-title">3 · Services</text>
+  <text x="724" y="164" text-anchor="middle" class="box-code">*_service.py</text>
+  <text x="724" y="186" text-anchor="middle" class="font box-sub">PRD business rules,</text>
+  <text x="724" y="206" text-anchor="middle" class="font box-sub">owns the</text>
+  <text x="724" y="226" text-anchor="middle" class="font box-sub">transaction</text>
+
+  <!-- Arrow 3 -> 4 -->
+  <line x1="804" y1="178" x2="817" y2="178" stroke="#111111" stroke-width="2" marker-end="url(#arrow)"/>
+
+  <!-- 4 · Repositories -->
+  <rect x="820" y="96" width="160" height="164" rx="10" fill="#FFFFFF" stroke="#1A1A1A" stroke-width="1.8"/>
+  <text x="900" y="138" text-anchor="middle" class="font box-title">4 · Repositories</text>
+  <text x="900" y="164" text-anchor="middle" class="box-code">*_repository.py</text>
+  <text x="900" y="186" text-anchor="middle" class="font box-sub">the only code</text>
+  <text x="900" y="206" text-anchor="middle" class="font box-sub">that queries</text>
+  <text x="900" y="226" text-anchor="middle" class="font box-sub">the database</text>
+
+  <!-- Forbidden dashed curve -->
+  <path d="M 548 262 Q 724 310 900 266" fill="none" stroke="#C53030" stroke-width="2" stroke-dasharray="6 5" marker-end="url(#arrow-red)"/>
+  <text x="724" y="314" text-anchor="middle" class="font red-label">✗ forbidden: a route calling a repository directly</text>
+
+  <!-- Arrow 4 -> PostgreSQL -->
+  <line x1="980" y1="178" x2="1032" y2="178" stroke="#111111" stroke-width="2" marker-end="url(#arrow)"/>
+
+  <!-- PostgreSQL 18.6 Cylinder -->
+  <path d="M 1036 132 L 1036 226 A 64 14 0 0 0 1164 226 L 1164 132 Z" fill="#E8F5EC" stroke="#15803D" stroke-width="2"/>
+  <ellipse cx="1100" cy="132" rx="64" ry="14" fill="#DCFCE7" stroke="#15803D" stroke-width="2"/>
+  <text x="1100" y="176" text-anchor="middle" class="font box-title">PostgreSQL</text>
+  <text x="1100" y="200" text-anchor="middle" class="font box-sub" style="fill:#166534;">18.6</text>
+
+  <!-- Enforced banner -->
+  <rect x="242" y="352" width="716" height="90" rx="10" fill="#FEF7E6" stroke="#A16207" stroke-width="1.8"/>
+  <text x="600" y="381" text-anchor="middle" class="font box-title">Enforced, not just written</text>
+  <text x="600" y="405" text-anchor="middle" class="warn-code">backend/tests/test_layers.py</text>
+  <text x="600" y="427" text-anchor="middle" class="font warn-sub">reads every import and fails the build on a forbidden one</text>
+
+  <!-- Bottom-up build strip -->
+  <text x="600" y="476" text-anchor="middle" class="font section-label">Every task is built bottom-up through these layers</text>
+
+  <rect x="172" y="496" width="122" height="44" rx="22" fill="#F4F5F7" stroke="#6B7280" stroke-width="1.5"/>
+  <text x="233" y="523" text-anchor="middle" class="font pill-text">Database</text>
+  <line x1="294" y1="518" x2="314" y2="518" stroke="#111111" stroke-width="2" marker-end="url(#arrow)"/>
+
+  <rect x="318" y="496" width="122" height="44" rx="22" fill="#F4F5F7" stroke="#6B7280" stroke-width="1.5"/>
+  <text x="379" y="523" text-anchor="middle" class="font pill-text">Repository</text>
+  <line x1="440" y1="518" x2="460" y2="518" stroke="#111111" stroke-width="2" marker-end="url(#arrow)"/>
+
+  <rect x="464" y="496" width="122" height="44" rx="22" fill="#F4F5F7" stroke="#6B7280" stroke-width="1.5"/>
+  <text x="525" y="523" text-anchor="middle" class="font pill-text">Schema</text>
+  <line x1="586" y1="518" x2="606" y2="518" stroke="#111111" stroke-width="2" marker-end="url(#arrow)"/>
+
+  <rect x="610" y="496" width="122" height="44" rx="22" fill="#F4F5F7" stroke="#6B7280" stroke-width="1.5"/>
+  <text x="671" y="523" text-anchor="middle" class="font pill-text">Service</text>
+  <line x1="732" y1="518" x2="752" y2="518" stroke="#111111" stroke-width="2" marker-end="url(#arrow)"/>
+
+  <rect x="756" y="496" width="122" height="44" rx="22" fill="#F4F5F7" stroke="#6B7280" stroke-width="1.5"/>
+  <text x="817" y="523" text-anchor="middle" class="font pill-text">Action</text>
+  <line x1="878" y1="518" x2="898" y2="518" stroke="#111111" stroke-width="2" marker-end="url(#arrow)"/>
+
+  <rect x="902" y="496" width="122" height="44" rx="22" fill="#F4F5F7" stroke="#6B7280" stroke-width="1.5"/>
+  <text x="963" y="523" text-anchor="middle" class="font pill-text">UI</text>
+</svg>

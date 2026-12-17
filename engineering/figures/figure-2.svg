@@ -1,0 +1,97 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 560" width="1200" height="560" role="img" aria-labelledby="title">
+  <title id="title">Figure 2 · The whole system on one machine</title>
+  <defs>
+    <style>
+      .font { font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif; }
+      .group-title { font-size: 15.5px; font-weight: 700; fill: #111111; }
+      .box-title { font-size: 16px; font-weight: 700; fill: #111111; }
+      .box-sub { font-size: 13.5px; font-weight: 400; fill: #555555; }
+      .box-code { font-size: 13.5px; font-weight: 500; fill: #555555; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+      .edge-label { font-size: 13.5px; font-weight: 600; fill: #111111; }
+      .note-text { font-size: 14px; font-weight: 400; fill: #444444; }
+    </style>
+    <marker id="arrow" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 9 5 L 0 9 z" fill="#111111"/>
+    </marker>
+  </defs>
+
+  <rect width="1200" height="560" fill="#FFFFFF"/>
+
+  <!-- Outer Local Machine Box -->
+  <rect x="206" y="34" width="954" height="492" rx="12" fill="#F8F8F8" stroke="#D4D4D4" stroke-width="1.5"/>
+  <text x="226" y="66" class="font group-title">One local machine · no Docker · no cloud hosting</text>
+
+  <!-- Admin browser pill -->
+  <rect x="38" y="232" width="132" height="72" rx="36" fill="#111111" stroke="#111111" stroke-width="2"/>
+  <text x="104" y="264" text-anchor="middle" class="font box-title" style="fill:#FFFFFF;">Admin</text>
+  <text x="104" y="286" text-anchor="middle" class="font box-sub" style="fill:#D4D4D4;">browser</text>
+
+  <!-- Arrow Admin -> Vite -->
+  <line x1="170" y1="268" x2="239" y2="268" stroke="#111111" stroke-width="2" marker-end="url(#arrow)"/>
+  <text x="205" y="250" text-anchor="middle" class="font edge-label">HTTP +</text>
+  <text x="205" y="266" text-anchor="middle" class="font edge-label" dy="18">cookie</text>
+
+  <!-- Vite dev server -->
+  <rect x="244" y="206" width="206" height="124" rx="10" fill="#FFFFFF" stroke="#1A1A1A" stroke-width="1.8"/>
+  <text x="347" y="242" text-anchor="middle" class="font box-title">Vite dev server</text>
+  <text x="347" y="266" text-anchor="middle" class="box-code">:5173</text>
+  <text x="347" y="288" text-anchor="middle" class="font box-sub">React app,</text>
+  <text x="347" y="308" text-anchor="middle" class="font box-sub">forwards /api/v1</text>
+
+  <!-- Arrow Vite -> FastAPI -->
+  <line x1="450" y1="268" x2="537" y2="268" stroke="#111111" stroke-width="2" marker-end="url(#arrow)"/>
+  <text x="494" y="250" text-anchor="middle" class="font edge-label">/api/v1</text>
+  <text x="494" y="288" text-anchor="middle" class="font edge-label">same origin</text>
+
+  <!-- FastAPI · Uvicorn -->
+  <rect x="542" y="206" width="224" height="124" rx="10" fill="#FFFFFF" stroke="#1A1A1A" stroke-width="1.8"/>
+  <text x="654" y="240" text-anchor="middle" class="font box-title">FastAPI · Uvicorn</text>
+  <text x="654" y="264" text-anchor="middle" class="box-code">:8000</text>
+  <text x="654" y="286" text-anchor="middle" class="box-code">app.main:app</text>
+  <text x="654" y="308" text-anchor="middle" class="font box-sub">DB role: maatora_app</text>
+
+  <!-- Arrow FastAPI -> PostgreSQL -->
+  <line x1="766" y1="268" x2="867" y2="268" stroke="#111111" stroke-width="2" marker-end="url(#arrow)"/>
+  <text x="816" y="250" text-anchor="middle" class="font edge-label">SQL · one</text>
+  <text x="816" y="288" text-anchor="middle" class="font edge-label">transaction</text>
+
+  <!-- Alembic migrations -->
+  <rect x="854" y="76" width="256" height="78" rx="10" fill="#FEF7E6" stroke="#A16207" stroke-width="1.8"/>
+  <text x="982" y="109" text-anchor="middle" class="font box-title">Alembic migrations</text>
+  <text x="982" y="133" text-anchor="middle" class="font box-sub" style="fill:#784912;">owner role · tables, triggers</text>
+
+  <!-- Arrow Alembic -> PostgreSQL -->
+  <line x1="982" y1="154" x2="982" y2="196" stroke="#111111" stroke-width="2" marker-end="url(#arrow)"/>
+  <text x="996" y="182" class="font edge-label">schema changes</text>
+
+  <!-- PostgreSQL 18.6 Cylinder -->
+  <path d="M 872 216 L 872 318 A 110 18 0 0 0 1092 318 L 1092 216 Z" fill="#E8F5EC" stroke="#15803D" stroke-width="2"/>
+  <ellipse cx="982" cy="216" rx="110" ry="18" fill="#DCFCE7" stroke="#15803D" stroke-width="2"/>
+  <text x="982" y="262" text-anchor="middle" class="font box-title">PostgreSQL 18.6</text>
+  <text x="982" y="286" text-anchor="middle" class="box-code" style="fill:#166534;">maatora_dev</text>
+  <text x="982" y="308" text-anchor="middle" class="font box-sub" style="fill:#166534;">constraints, triggers</text>
+
+  <!-- Arrow FastAPI -> Upload folder -->
+  <line x1="654" y1="330" x2="654" y2="395" stroke="#111111" stroke-width="2" marker-end="url(#arrow)"/>
+  <text x="668" y="368" class="font edge-label">saves PDFs</text>
+
+  <!-- Upload folder -->
+  <rect x="542" y="400" width="224" height="84" rx="10" fill="#F3F4F6" stroke="#9CA3AF" stroke-width="1.6"/>
+  <text x="654" y="436" text-anchor="middle" class="font box-title">Upload folder</text>
+  <text x="654" y="460" text-anchor="middle" class="font box-sub">contract &amp; receipt PDFs ≤ 10 MB</text>
+
+  <!-- Telemetry generator -->
+  <rect x="854" y="392" width="256" height="94" rx="10" fill="#F3F4F6" stroke="#9CA3AF" stroke-width="1.6"/>
+  <text x="982" y="426" text-anchor="middle" class="font box-title">Telemetry generator</text>
+  <text x="982" y="449" text-anchor="middle" class="box-code">backend/seed/</text>
+  <text x="982" y="471" text-anchor="middle" class="font box-sub">sample readings</text>
+
+  <!-- Arrow Telemetry -> PostgreSQL -->
+  <line x1="982" y1="392" x2="982" y2="342" stroke="#111111" stroke-width="2" marker-end="url(#arrow)"/>
+  <text x="996" y="372" class="font edge-label">readings</text>
+
+  <!-- Bottom-left CORS note -->
+  <text x="347" y="430" text-anchor="middle" class="font note-text">The browser only talks to :5173,</text>
+  <text x="347" y="451" text-anchor="middle" class="font note-text">so the session cookie stays on one</text>
+  <text x="347" y="472" text-anchor="middle" class="font note-text">origin and no CORS is needed.</text>
+</svg>

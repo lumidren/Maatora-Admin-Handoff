@@ -21,87 +21,13 @@ Four layers, one responsibility each. Each layer calls only the one below it (`T
 
 ### Figure 1 · Four layers, each calls only the one below
 
-```mermaid
-%%{init: {"theme": "base", "themeVariables": {"background": "#FFFFFF", "primaryColor": "#FFFFFF", "primaryTextColor": "#000000", "primaryBorderColor": "#111111", "lineColor": "#111111", "textColor": "#000000", "edgeLabelBackground": "#FFFFFF", "clusterBkg": "#F8FAFC", "clusterBorder": "#CBD5E1", "fontFamily": "Inter, Segoe UI, Arial, sans-serif", "fontSize": "15px"}}}%%
-flowchart TB
-  classDef surface fill:#FFFFFF,stroke:#111111,color:#000000,stroke-width:2px,font-weight:600
-  classDef db fill:#DCFCE7,stroke:#0E7A43,color:#000000,stroke-width:2px,font-weight:600
-  classDef warn fill:#FEF3C7,stroke:#92400E,color:#000000,stroke-width:2px,font-weight:600
-  classDef pill fill:#F8FAFC,stroke:#64748B,color:#000000,stroke-width:1.5px,font-weight:600
-
-  subgraph flow [" "]
-    direction LR
-    subgraph fe ["Frontend · React 19 + TypeScript 6"]
-      direction LR
-      L1["1 · Presentation<br/>pages/<br/>components/<br/>shows data,<br/>collects input"]:::surface
-      L2FE["2 · Actions<br/>api/<br/>the only code<br/>that calls<br/>the server"]:::surface
-    end
-
-    subgraph be ["Backend · FastAPI + Python 3.13"]
-      direction LR
-      L2BE["2 · Actions<br/>*_actions.py<br/>checks input<br/>and sign-in,<br/>calls one service"]:::surface
-      L3["3 · Services<br/>*_service.py<br/>PRD business rules,<br/>owns the<br/>transaction"]:::surface
-      L4["4 · Repositories<br/>*_repository.py<br/>the only code<br/>that queries<br/>the database"]:::surface
-    end
-
-    DB[("PostgreSQL<br/>18.6")]:::db
-
-    L1 --> L2FE
-    L2FE -->|"HTTP"| L2BE
-    L2BE --> L3
-    L3 --> L4
-    L4 --> DB
-    L2BE -.->|"✗ forbidden: a route calling a repository directly"| L4
-  end
-
-  ENF["Enforced, not just written<br/>backend/tests/test_layers.py<br/>reads every import and fails the build on a forbidden one"]:::warn
-
-  subgraph build ["Every task is built bottom-up through these layers"]
-    direction LR
-    B1(["Database"]):::pill --> B2(["Repository"]):::pill --> B3(["Schema"]):::pill --> B4(["Service"]):::pill --> B5(["Action"]):::pill --> B6(["UI"]):::pill
-  end
-
-  flow ~~~ ENF ~~~ build
-
-  style flow fill:transparent,stroke:transparent
-  linkStyle 5 stroke:#B91C1C,stroke-width:2.5px,color:#B91C1C
-```
+![Figure 1 · Four layers, each calls only the one below](figures/figure-1.svg)
 
 ## System diagram
 
 ### Figure 2 · The whole system on one machine
 
-```mermaid
-%%{init: {"theme": "base", "themeVariables": {"background": "#FFFFFF", "primaryColor": "#FFFFFF", "primaryTextColor": "#000000", "primaryBorderColor": "#111111", "lineColor": "#111111", "textColor": "#000000", "edgeLabelBackground": "#FFFFFF", "clusterBkg": "#F8FAFC", "clusterBorder": "#CBD5E1", "fontFamily": "Inter, Segoe UI, Arial, sans-serif", "fontSize": "15px"}}}%%
-flowchart LR
-  classDef actor fill:#111111,stroke:#111111,color:#FFFFFF,stroke-width:2px,font-weight:700
-  classDef surface fill:#FFFFFF,stroke:#111111,color:#000000,stroke-width:2px,font-weight:600
-  classDef muted fill:#F3F4F6,stroke:#64748B,color:#000000,stroke-width:1.5px,font-weight:600
-  classDef db fill:#DCFCE7,stroke:#0E7A43,color:#000000,stroke-width:2px,font-weight:600
-  classDef owner fill:#FEF3C7,stroke:#92400E,color:#000000,stroke-width:2px,font-weight:600
-  classDef note fill:#F8FAFC,stroke:#CBD5E1,color:#334155,stroke-width:1px,font-weight:500
-
-  admin(["Admin<br/>browser"]):::actor
-
-  subgraph local ["One local machine · no Docker · no cloud hosting"]
-    fe["Vite dev server<br/>:5173<br/>React app,<br/>forwards /api/v1"]:::surface
-    api["FastAPI · Uvicorn<br/>:8000<br/>app.main:app<br/>DB role: maatora_app"]:::surface
-    db[("PostgreSQL 18.6<br/>maatora_dev<br/>constraints, triggers")]:::db
-    alembic["Alembic migrations<br/>owner role · tables, triggers"]:::owner
-    uploads["Upload folder<br/>contract & receipt PDFs ≤ 10 MB"]:::muted
-    seed["Telemetry generator<br/>backend/seed/<br/>sample readings"]:::muted
-    corsnote["The browser only talks to :5173,<br/>so the session cookie stays on one<br/>origin and no CORS is needed."]:::note
-
-    fe -->|"/api/v1<br/>same origin"| api
-    api -->|"SQL · one<br/>transaction"| db
-    alembic -->|"schema changes"| db
-    api -->|"saves PDFs"| uploads
-    seed -->|"readings"| db
-    fe ~~~ corsnote
-  end
-
-  admin -->|"HTTP +<br/>cookie"| fe
-```
+![Figure 2 · The whole system on one machine](figures/figure-2.svg)
 
 **Two kinds of loading (`P008`, `P010`, `P011`, `T001`, `T005`; see Figure 4 below):**
 
@@ -152,81 +78,11 @@ The areas are the same on both sides: auth, companies, contracts, subscriptions,
 
 ### Figure 3 · Life of one change: saving a truck
 
-```mermaid
-%%{init: {"theme": "base", "themeVariables": {"background": "#FFFFFF", "primaryColor": "#FFFFFF", "primaryTextColor": "#000000", "primaryBorderColor": "#111111", "lineColor": "#111111", "textColor": "#000000", "edgeLabelBackground": "#FFFFFF", "clusterBkg": "#F8FAFC", "clusterBorder": "#CBD5E1", "fontFamily": "Inter, Segoe UI, Arial, sans-serif", "fontSize": "15px"}}}%%
-flowchart TB
-  classDef surface fill:#FFFFFF,stroke:#111111,color:#000000,stroke-width:2px,font-weight:600
-  classDef db fill:#DCFCE7,stroke:#0E7A43,color:#000000,stroke-width:2px,font-weight:600
-  classDef commit fill:#111111,stroke:#111111,color:#FFFFFF,stroke-width:2px,font-weight:700
-  classDef err fill:#FEE2E2,stroke:#B91C1C,color:#000000,stroke-width:2px,font-weight:600
-
-  subgraph steps [" "]
-    direction LR
-    subgraph browser ["Browser"]
-      direction LR
-      S1["1 · Form<br/>Zod +<br/>react-hook-form<br/>instant field<br/>errors"]:::surface
-    end
-
-    subgraph actions ["API · actions layer"]
-      direction LR
-      S2["2 · Checks<br/>Origin is<br/>our site,<br/>signed in,<br/>session valid"]:::surface
-      S3["3 · Pydantic<br/>no extra fields,<br/>spaces trimmed,<br/>plate normalised"]:::surface
-    end
-
-    subgraph tx ["One transaction, owned by the service"]
-      direction LR
-      S4["4 · Service<br/>business rules,<br/>version check<br/>on edits"]:::surface
-      S5["5 · PostgreSQL<br/>unique plate,<br/>constraints,<br/>row locks"]:::db
-      S6["6 · Activity log<br/>old → new<br/>values,<br/>hash-chained"]:::db
-      S7["7 · Commit<br/>change + log<br/>saved together"]:::commit
-    end
-
-    S1 --> S2 --> S3 --> S4 --> S5 --> S6 --> S7
-  end
-
-  E403["403 BAD_ORIGIN<br/>401 UNAUTHENTICATED"]:::err
-  E422["422 VALIDATION_FAILED<br/>message under the field"]:::err
-  E409["409 ALREADY_EXISTS / EDIT_CONFLICT<br/>rollback: nothing saved, no log entry"]:::err
-
-  S2 -.-> E403
-  S3 -.-> E422
-  S4 -.-> E409
-  S5 -.-> E409
-
-  style steps fill:transparent,stroke:transparent
-  linkStyle 6,7,8,9 stroke:#B91C1C,stroke-width:2.5px
-```
-
-> Every error has one shape: `{ "error": { "code", "message", "details" } }`
+![Figure 3 · Life of one change: saving a truck](figures/figure-3.svg)
 
 ### Figure 4 · Two ways data loads
 
-```mermaid
-%%{init: {"theme": "base", "themeVariables": {"background": "#FFFFFF", "primaryColor": "#FFFFFF", "primaryTextColor": "#000000", "primaryBorderColor": "#111111", "lineColor": "#111111", "textColor": "#000000", "edgeLabelBackground": "#FFFFFF", "clusterBkg": "#F8FAFC", "clusterBorder": "#CBD5E1", "fontFamily": "Inter, Segoe UI, Arial, sans-serif", "fontSize": "15px"}}}%%
-flowchart TB
-  classDef surface fill:#FFFFFF,stroke:#111111,color:#000000,stroke-width:2px,font-weight:600
-  classDef muted fill:#F3F4F6,stroke:#64748B,color:#000000,stroke-width:1.5px,font-weight:600
-  classDef ok fill:#DCFCE7,stroke:#0E7A43,color:#000000,stroke-width:2px,font-weight:600
-  classDef warn fill:#FEF3C7,stroke:#92400E,color:#000000,stroke-width:2px,font-weight:600
-
-  subgraph onreq ["Shipment lists and 7-day stats · load on request only"]
-    direction LR
-    A1["Screen opens"]:::surface --> A2["GET once"]:::surface --> A3["Shows the data"]:::surface
-    A3 -->|"only when the admin presses Refresh"| A2
-    A4["Nothing reloads by itself<br/>no refetch on window focus<br/>or on reconnect"]:::muted
-    A3 ~~~ A4
-  end
-
-  subgraph live ["An open In Progress shipment · live"]
-    direction LR
-    B1["Shipment opens<br/>In Progress"]:::surface --> B2["GET /live?opened=true<br/>logs live_data.opened<br/>once per viewing"]:::surface --> B3["Server decides<br/>temperature out of range?<br/>offline: no reading<br/>for 4 minutes?"]:::ok --> B4["Warnings on screen"]:::surface
-    B3 -->|"every 30 s: GET /live"| B2
-    B5["Polling stops when<br/>the admin leaves · not In Progress · 401"]:::warn
-    B4 ~~~ B5
-  end
-
-  onreq ~~~ live
-```
+![Figure 4 · Two ways data loads](figures/figure-4.svg)
 
 ## Running locally and deploying
 
