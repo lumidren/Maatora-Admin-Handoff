@@ -6,11 +6,28 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.core.errors import ErrorCode
 
+MAX_BIGINT: int = 9_223_372_036_854_775_807
+MAX_INT32: int = 2_147_483_647
+
 _BIDI_OVERRIDE_TABLE = str.maketrans(
     "",
     "",
     "\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069",
 )
+
+
+def _reject_nul(value: Any) -> Any:
+    if isinstance(value, str):
+        if "\x00" in value:
+            raise ValueError("NUL bytes are not allowed")
+        return value
+    if isinstance(value, dict):
+        return {key: _reject_nul(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_reject_nul(item) for item in value]
+    if isinstance(value, tuple):
+        return tuple(_reject_nul(item) for item in value)
+    return value
 
 
 def strip_bidi_overrides(value: Any) -> Any:
@@ -37,7 +54,7 @@ class BaseInputSchema(BaseModel):
     @model_validator(mode="before")
     @classmethod
     def _sanitize_bidi_overrides(cls, data: Any) -> Any:
-        return strip_bidi_overrides(data)
+        return strip_bidi_overrides(_reject_nul(data))
 
 
 class PaginationParams(BaseInputSchema):

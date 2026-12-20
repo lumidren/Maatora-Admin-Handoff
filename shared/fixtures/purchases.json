@@ -1,0 +1,211 @@
+{
+  "description": "Shared valid and invalid purchase date, quantity, and cost fixtures for pytest and Vitest (P009, tdrs/T007).",
+  "valid": [
+    {
+      "note": "minimal purchase without optional supplier or cost",
+      "input": {
+        "purchased_on": "2026-12-01",
+        "model": "MT-Temp-Pro",
+        "quantity": "2",
+        "bought_by": "Omar Riad",
+        "received_by": "Mona Adel",
+        "supplier": "",
+        "total_cost": ""
+      }
+    },
+    {
+      "note": "purchase with supplier and integer EGP cost",
+      "input": {
+        "purchased_on": "2026-12-10",
+        "model": "MT-Temp-Pro",
+        "quantity": "10",
+        "bought_by": "Omar Riad",
+        "received_by": "Mona Adel",
+        "supplier": "ColdTech Egypt",
+        "total_cost": "12500"
+      }
+    },
+    {
+      "note": "purchase with two-decimal EGP cost",
+      "input": {
+        "purchased_on": "2026-12-15",
+        "model": "MT-Geo-200",
+        "quantity": "1",
+        "bought_by": "Omar Riad",
+        "received_by": "Mona Adel",
+        "supplier": "Nile Sensors",
+        "total_cost": "1250.50"
+      }
+    },
+    {
+      "note": "purchase with zero cost (warranty replacement batch)",
+      "input": {
+        "purchased_on": "2026-12-15",
+        "model": "MT-Geo-200",
+        "quantity": "3",
+        "bought_by": "Omar Riad",
+        "received_by": "Mona Adel",
+        "supplier": "Nile Sensors",
+        "total_cost": "0"
+      }
+    },
+    {
+      "note": "purchase at maximum numeric(12,2) total cost",
+      "input": {
+        "purchased_on": "2026-12-15",
+        "model": "MT-Geo-200",
+        "quantity": "5",
+        "bought_by": "Omar Riad",
+        "received_by": "Mona Adel",
+        "supplier": "",
+        "total_cost": "9999999999.99"
+      }
+    }
+  ],
+  "invalid": [
+    {
+      "note": "future purchase date",
+      "input": {
+        "purchased_on": "2099-01-01",
+        "model": "MT-Temp-Pro",
+        "quantity": "2",
+        "bought_by": "Omar Riad",
+        "received_by": "Mona Adel",
+        "supplier": "",
+        "total_cost": ""
+      }
+    },
+    {
+      "note": "blank purchase date",
+      "input": {
+        "purchased_on": "",
+        "model": "MT-Temp-Pro",
+        "quantity": "2",
+        "bought_by": "Omar Riad",
+        "received_by": "Mona Adel",
+        "supplier": "",
+        "total_cost": ""
+      }
+    },
+    {
+      "note": "quantity of zero",
+      "input": {
+        "purchased_on": "2026-12-01",
+        "model": "MT-Temp-Pro",
+        "quantity": "0",
+        "bought_by": "Omar Riad",
+        "received_by": "Mona Adel",
+        "supplier": "",
+        "total_cost": ""
+      }
+    },
+    {
+      "note": "negative quantity",
+      "input": {
+        "purchased_on": "2026-12-01",
+        "model": "MT-Temp-Pro",
+        "quantity": "-3",
+        "bought_by": "Omar Riad",
+        "received_by": "Mona Adel",
+        "supplier": "",
+        "total_cost": ""
+      }
+    },
+    {
+      "note": "fractional quantity",
+      "input": {
+        "purchased_on": "2026-12-01",
+        "model": "MT-Temp-Pro",
+        "quantity": "2.5",
+        "bought_by": "Omar Riad",
+        "received_by": "Mona Adel",
+        "supplier": "",
+        "total_cost": ""
+      }
+    },
+    {
+      "note": "negative total cost",
+      "input": {
+        "purchased_on": "2026-12-01",
+        "model": "MT-Temp-Pro",
+        "quantity": "2",
+        "bought_by": "Omar Riad",
+        "received_by": "Mona Adel",
+        "supplier": "",
+        "total_cost": "-10"
+      }
+    },
+    {
+      "note": "total cost with three decimal places",
+      "input": {
+        "purchased_on": "2026-12-01",
+        "model": "MT-Temp-Pro",
+        "quantity": "2",
+        "bought_by": "Omar Riad",
+        "received_by": "Mona Adel",
+        "supplier": "",
+        "total_cost": "12.345"
+      }
+    },
+    {
+      "note": "total cost exceeding numeric(12,2)",
+      "input": {
+        "purchased_on": "2026-12-01",
+        "model": "MT-Temp-Pro",
+        "quantity": "2",
+        "bought_by": "Omar Riad",
+        "received_by": "Mona Adel",
+        "supplier": "",
+        "total_cost": "10000000000.00"
+      }
+    },
+    {
+      "note": "non-numeric total cost",
+      "input": {
+        "purchased_on": "2026-12-01",
+        "model": "MT-Temp-Pro",
+        "quantity": "2",
+        "bought_by": "Omar Riad",
+        "received_by": "Mona Adel",
+        "supplier": "",
+        "total_cost": "abc"
+      }
+    },
+    {
+      "note": "blank model",
+      "input": {
+        "purchased_on": "2026-12-01",
+        "model": "",
+        "quantity": "2",
+        "bought_by": "Omar Riad",
+        "received_by": "Mona Adel",
+        "supplier": "",
+        "total_cost": ""
+      }
+    },
+    {
+      "note": "blank bought_by",
+      "input": {
+        "purchased_on": "2026-12-01",
+        "model": "MT-Temp-Pro",
+        "quantity": "2",
+        "bought_by": "",
+        "received_by": "Mona Adel",
+        "supplier": "",
+        "total_cost": ""
+      }
+    },
+    {
+      "note": "blank received_by",
+      "input": {
+        "purchased_on": "2026-12-01",
+        "model": "MT-Temp-Pro",
+        "quantity": "2",
+        "bought_by": "Omar Riad",
+        "received_by": "",
+        "supplier": "",
+        "total_cost": ""
+      }
+    }
+  ]
+}

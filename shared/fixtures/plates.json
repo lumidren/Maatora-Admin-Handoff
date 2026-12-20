@@ -1,0 +1,34 @@
+{
+  "description": "Shared valid and invalid Egyptian license plate fixtures for pytest and Vitest (P005, tdrs/T007).",
+  "valid": [
+    { "input": "ط345", "expected": "ط345", "note": "single Arabic letter + 3 Western digits" },
+    { "input": "ط ٣٤٥", "expected": "ط345", "note": "single letter + space + Arabic-Indic digits" },
+    { "input": "  س ص ع   1 2 3 4  ", "expected": "سصع1234", "note": "3 letters + 4 digits with irregular whitespace" },
+    { "input": "أ ب ج ٩٨٧٦", "expected": "ابج9876", "note": "hamza-above alef unified to bare alef" },
+    { "input": "إ آ ة ١٢", "expected": "ااه12", "note": "alef variants + teh marbuta unified" },
+    { "input": "ي ن ١", "expected": "ىن1", "note": "yeh unified to alef maksura" },
+    { "input": "ق\t٠٥٠", "expected": "ق050", "note": "tab whitespace + leading Arabic-Indic zero" },
+    { "input": "د ه و 0", "expected": "دهو0", "note": "3 letters + single digit 0" },
+    { "input": "م 1٢3٤", "expected": "م1234", "note": "mixed Western and Arabic-Indic digits" },
+    { "input": "\u202bط ٣٤٥\u202c", "expected": "ط345", "note": "Bidi override characters stripped" }
+  ],
+  "invalid": [
+    { "input": "", "note": "empty string" },
+    { "input": "   ", "note": "whitespace only" },
+    { "input": "1234", "note": "missing Arabic letters" },
+    { "input": "س ص ع", "note": "missing digits" },
+    { "input": "س ص ع ق 123", "note": "4 Arabic letters exceeds max 3" },
+    { "input": "ط 12345", "note": "5 digits exceeds max 4" },
+    { "input": "123 ط", "note": "digits before letters" },
+    { "input": "ABC 123", "note": "Latin letters" },
+    { "input": "طA 123", "note": "mixed Arabic and Latin letters" },
+    { "input": "طَ 345", "note": "Arabic diacritic (fatha) forbidden" },
+    { "input": "طـ 345", "note": "Arabic tatweel forbidden" },
+    { "input": "ط-345", "note": "hyphen punctuation forbidden" },
+    { "input": "ط/345", "note": "slash punctuation forbidden" },
+    { "input": "ء 123", "note": "standalone hamza not in Egyptian plate allowlist" },
+    { "input": "ؤ 123", "note": "waw-with-hamza not in allowlist" },
+    { "input": "ئ 123", "note": "yeh-with-hamza not in allowlist" },
+    { "input": "ط ۳۴۵", "note": "Persian/Extended Arabic-Indic digits rejected" }
+  ]
+}

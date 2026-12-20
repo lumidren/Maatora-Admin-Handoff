@@ -16,6 +16,14 @@ from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
+from app.actions import (
+    activity_actions,
+    auth_actions,
+    company_actions,
+    fleet_actions,
+    shipment_actions,
+    stock_actions,
+)
 from app.core.errors import AppError, ErrorCode, FileTooLargeError
 from app.core.logging import log_request
 from app.core.settings import get_settings
@@ -26,8 +34,11 @@ MAX_UPLOAD_BODY_BYTES = 10_485_760 + 65_536  # 10 MB + 64 KB multipart overhead
 AUTH_COOKIE_NAME = "maatora_access_token"
 SAFE_HTTP_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 
-# Registered (METHOD, regex) multipart upload routes; extended in T004 and T006.
-UPLOAD_ROUTES: tuple[tuple[str, re.Pattern[str]], ...] = ()
+# Registered (METHOD, regex) multipart upload routes.
+UPLOAD_ROUTES: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("POST", re.compile(r"^/api/v1/companies/\d+/contracts$")),
+    ("POST", re.compile(r"^/api/v1/purchases$")),
+)
 
 _DEFAULT_CSP = "default-src 'none'; frame-ancestors 'none'"
 
@@ -393,6 +404,13 @@ def create_app(
         schemas.setdefault("ErrorEnvelope", envelope_schema)
         application.openapi_schema = schema
         return schema
+
+    application.include_router(auth_actions.router)
+    application.include_router(activity_actions.router)
+    application.include_router(company_actions.router)
+    application.include_router(fleet_actions.router)
+    application.include_router(stock_actions.router)
+    application.include_router(shipment_actions.router)
 
     application.openapi = custom_openapi  # type: ignore[method-assign]
     return application

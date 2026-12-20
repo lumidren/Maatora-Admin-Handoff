@@ -24,6 +24,10 @@ def _engine_for_url(database_url: str) -> Engine:
 def get_engine() -> Engine:
     """Return the runtime SQLAlchemy engine connected as ``maatora_app``."""
     settings = get_settings()
+    if settings.database_url is None:
+        raise RuntimeError(
+            "DATABASE_URL is not configured (set REPO_BACKEND=postgres and DATABASE_URL)"
+        )
     return _engine_for_url(settings.database_url.get_secret_value())
 
 
