@@ -4,6 +4,17 @@ The Maatora Admin Dashboard: one internal tool for Maatora staff to manage custo
 
 Built specs first: PRDs, then TDRs, then architecture, database and design system, then skills, then code.
 
+## Phase 2 hand-in (20 Dec 2026)
+
+| Deliverable | Where | Status |
+| --- | --- | --- |
+| Working admin panel on a real database | [backend/](backend/) (FastAPI + PostgreSQL), [frontend/](frontend/) (React) | Done: every function runs against PostgreSQL, not mock data |
+| Program entry points | `backend/app/main.py` (`app.main:app`) and `frontend/src/main.tsx` | Done |
+| Tasks | [engineering/tasks/](engineering/tasks/) T001–T014 | All 14 Done, every acceptance check ticked |
+| Database | [engineering/database.md](engineering/database.md), [ERD](engineering/figures/erd.svg), [backend/alembic/](backend/alembic/) | 17 tables built by the team for the new system (`Q7`), applied by 10 Alembic migrations |
+| Demo data | [backend/seed/](backend/seed/) | Idempotent seed plus a sample live-telemetry generator |
+| Quality gates | backend: ruff, mypy, pytest (89 passing); frontend: tsc, ESLint, Prettier, Vitest (94 passing), `check:tokens` | All pass |
+
 ## Phase 1 hand-in (16 Dec 2026)
 
 | Deliverable | Where | Status |
@@ -11,16 +22,14 @@ Built specs first: PRDs, then TDRs, then architecture, database and design syste
 | PRDs | [prds/](prds/) P001–P014 | Accepted |
 | TDRs | [tdrs/](tdrs/) T001–T009 | Accepted |
 | Architecture | [engineering/architecture.md](engineering/architecture.md) | Accepted |
-| Database | [engineering/database.md](engineering/database.md) | Waiting for the owner's schema; we did not invent one |
 | Design system | [engineering/design-system/](engineering/design-system/) | Accepted |
 | Skills | [skills/](skills/) `/plan-task`, `/groom-task`, `/implement-task` | Done, tested with fresh agents |
-| Tasks | [engineering/tasks/](engineering/tasks/) T001–T014 | T001 in progress (backend half done); T002–T014 blocked on the schema |
 
 - **Questions for the owner and their answers:** [prds/OPEN-QUESTIONS.md](prds/OPEN-QUESTIONS.md), [prds/OWNER-ANSWERS.md](prds/OWNER-ANSWERS.md), and [prds/ANSWERED-QUESTIONS.md](prds/ANSWERED-QUESTIONS.md)
 
 ## Owners
 
-The specs were split by area, as below. The build is split **by task, not by layer** (deck slide 4): whoever takes a task builds it bottom-up, from the database to the screen, with `/implement-task`. Who owns each task is in [engineering/tasks/README.md](engineering/tasks/README.md). During Phase 1 each person edits only their own specs; the other reviews them and flags changes.
+The specs were split by area, as below. The build is split **by task, not by layer** (deck slide 4): whoever takes a task builds it bottom-up, from the database to the screen, with `/implement-task`. Who owns each task is in [engineering/tasks/README.md](engineering/tasks/README.md).
 
 | Area | Owner |
 | --- | --- |
@@ -41,13 +50,17 @@ prds/                    P001–P014, OWNER-ANSWERS.md, OPEN-QUESTIONS.md, ANSWE
 tdrs/                    T001–T009 technical decisions, exact pinned versions
 engineering/
   architecture.md        layers, dependency rules, system diagram
-  database.md            placeholder until the owner hands over his schema
+  database.md            17-table schema, rules and ERD (figures/erd.svg)
   design-system/         tokens.md, usage.md, components.md
-  tasks/                 README.md (one line per task), T001-*.md
+  tasks/                 README.md (one line per task), T001-*.md … T014-*.md
+  figures/               architecture figures 1–4 and the ERD
 skills/                  plan-task, groom-task, implement-task (editable source, SKILL.md each)
 .claude/skills/          Claude Code mirror of skills/ (kept byte-for-byte identical)
-backend/                 FastAPI app (app/main.py), alembic/, seed/, tests/ (once built)
-frontend/                React + Vite app (src/main.tsx) (once built)
+shared/fixtures/         plate and purchase rules run by both pytest and Vitest
+backend/                 FastAPI app (app/main.py): actions → services → repositories → models,
+                         core/, alembic/, seed/, tests/
+frontend/                React + Vite app (src/main.tsx): pages/, components/ (ui/ = shadcn parts),
+                         api/, schemas/, styles/ (tokens), test/
 ```
 
 ## Run
@@ -74,38 +87,54 @@ GRANT USAGE ON SCHEMA public TO maatora_app;
 
 Requires `uv 0.12.19` (installs/selects Python `3.13.15` via `backend/.python-version`).
 
-The backend uses **Dependency Injection + dual Repositories** (`REPO_BACKEND=inmemory|postgres`):
-
-- **Repository contracts:** `backend/app/repositories/protocols.py` (10 `@runtime_checkable` `Protocol`s).
-- **In-memory implementation (default):** `backend/app/repositories/inmemory/` — runs all 35 endpoints (`P002`–`P014`), CLI commands, and unit/API tests with **zero PostgreSQL required**.
-- **PostgreSQL implementation:** `backend/app/repositories/postgres/` — matches the exact same `Protocol`s, ready to plug in once the owner's schema lands in `engineering/database.md` (zero changes in `app/services/` or `app/actions/`).
-- **Composition root:** `backend/app/services/container.py` (`ServiceContainer`) + `backend/app/actions/deps.py`.
-
-Run locally in-memory with pre-seeded demo data (no PostgreSQL needed):
-
 ```bash
+cp backend/.env.example backend/.env   # fill in real DB passwords and a >=32-byte JWT_SECRET_KEY
 cd backend
 uv sync
-REPO_BACKEND=inmemory \
-SEED_DEMO_DATA=true \
-JWT_SECRET_KEY="$(python3 -c 'import secrets; print(secrets.token_hex(32))')" \
+uv run alembic upgrade head
 uv run uvicorn app.main:app --reload --port 8000
 ```
 
-*(Default demo admin when `SEED_DEMO_DATA=true`: `admin@maatora.com` / `DemoAdmin123!`, or override via `SEED_ADMIN_EMAIL`, `SEED_ADMIN_NAME`, `SEED_ADMIN_PASSWORD`.)*
+After the first `alembic upgrade head` (on `maatora_dev` and `maatora_test`), grant read-only access on `alembic_version` to `maatora_app` as `maatora_owner` (or a superuser) so runtime/test checks can read the migration version without mutating it:
 
-Backend quality gate (from `backend/`, runs 100% in-memory):
+```sql
+GRANT SELECT ON TABLE alembic_version TO maatora_app;
+```
+
+Demo seed & sample live telemetry (from `backend/`, idempotent; requires `SEED_ADMIN_EMAIL`, `SEED_ADMIN_PASSWORD`, and `SEED_ADMIN_FULL_NAME` in `backend/.env`):
+
+```bash
+uv run python seed/seed.py                          # base demo dataset (admin, companies, fleet, stock, shipments, telemetry)
+uv run python seed/seed.py --extra-companies 26     # add 26 extra companies for pagination checks
+uv run python seed/telemetry_generator.py --once    # write one fresh reading per active installed device
+uv run python seed/telemetry_generator.py --interval 30  # continuous 30-second live telemetry loop (Ctrl+C to stop)
+```
+
+Backend quality gate (from `backend/`):
 
 ```bash
 uv run ruff check .
 uv run ruff format --check .
-uv run mypy app seed tests
-uv run pytest -v
+uv run mypy app seed
+uv run mypy tests
+uv run pytest
 ```
 
-Admin CLI (from `backend/`): `uv run python -m app.cli --help` (`create-admin`, `set-password`, `deactivate-admin`, `check-log-chain`, `clean-up`).
+Admin CLI (from `backend/`): `uv run python -m app.cli --help`.
 
 ### 3. Frontend (`frontend/`, entry point `frontend/src/main.tsx`)
 
-To be added in the UI half of `tasks/T001` (Node.js `24.11.1`, Vite on `http://localhost:5173`).
+Requires Node.js `24.11.1` (Vite dev server on `http://localhost:5173`, proxying `/api/v1` to `http://localhost:8000`). See [frontend/README.md](frontend/README.md) for full details.
+
+```bash
+cd frontend
+npm ci
+npm run dev
+```
+
+Frontend quality gate (from `frontend/`):
+
+```bash
+npm run check:tokens && npm run format:check && npm run lint && npm run typecheck && npm test && npm run build
+```
 
