@@ -1,10 +1,11 @@
 # T002 · Activity log foundation, hash chain, and 90-day cleanup
 
-Status: Blocked
+Status: Done
 Depends on: tasks/T001
 Specs: P001, P013, tdrs/T001, tdrs/T002, tdrs/T007, tdrs/T008, tdrs/T009
 Owner: Omar
 Planned: 2026-12-12
+Groomed: 2026-12-19
 
 ## What
 Build the shared, append-only, immutable, SHA-256 hash-chained `activity_log` backend foundation — database table, `maatora_app` role grants, PostgreSQL immutability trigger, advisory-locked hash-chain writer, `app.cli check-log-chain`, and the 90-day permanent-removal cleanup engine (`app.cli clean-up` + daily FastAPI lifespan thread) — so every subsequent feature task (`tasks/T003`+) writes tamper-evident audit entries inside its own transaction. *(The authenticated `GET /api/v1/activity-log` endpoint and Activity log UI page live in `tasks/T008` once `tasks/T003` auth and `tasks/T004` companies exist.)*
@@ -14,7 +15,9 @@ Build the shared, append-only, immutable, SHA-256 hash-chained `activity_log` ba
 
 ## How
 1. Database:
-   - Waits for the owner's database schema, which hasn't been handed over yet (`engineering/database.md`). When it arrives, run `/groom-task` on this task to write this step from his schema.
+   - Add an Alembic migration creating `activity_log` exactly as specified in `engineering/database.md`: `id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY`, `occurred_at timestamptz NOT NULL`, `admin_id bigint NULL`, `action text NOT NULL CHECK (action <> '')`, `record_type text NOT NULL CHECK (record_type <> '')`, `record_id text NOT NULL CHECK (record_id <> '')`, `company_id bigint NULL`, `details jsonb NOT NULL DEFAULT '{}'::jsonb CHECK (jsonb_typeof(details) = 'object')`, `prev_hash char(64) NOT NULL CHECK (prev_hash ~ '^[0-9a-f]{64}$')`, `hash char(64) NOT NULL CHECK (hash ~ '^[0-9a-f]{64}$')`, `CONSTRAINT activity_log_prev_hash_key UNIQUE (prev_hash)` (chain-fork backstop), with indexes `activity_log_occurred_at_idx (occurred_at DESC, id DESC)`, `activity_log_admin_idx (admin_id, occurred_at DESC)`, `activity_log_company_idx (company_id, occurred_at DESC)`, and `activity_log_action_idx (action, occurred_at DESC)`. *(FK constraints `activity_log_admin_fk` and `activity_log_company_fk` with `ON DELETE RESTRICT` are added in `tasks/T003` and `tasks/T004` when those tables are created.)*
+   - In the same migration, create function `activity_log_refuse_change()` and statement-level trigger `activity_log_immutable` (`BEFORE UPDATE OR DELETE OR TRUNCATE ON activity_log FOR EACH STATEMENT`, `tdrs/T009`), and run `GRANT SELECT, INSERT ON activity_log TO maatora_app;` (no `UPDATE`, `DELETE`, or `TRUNCATE`).
+   - Verify `backend/tests/conftest.py` test-reset helper disables the user trigger as `maatora_owner` (`TEST_MIGRATION_DATABASE_URL`), truncates user tables (excluding `alembic_version`), and re-enables the trigger inside a single transaction on `maatora_test` (`tdrs/T008`, `tdrs/T009`).
 2. Repository:
    - Add `backend/app/models/activity_log.py` (`ActivityLog` SQLAlchemy `Mapped` model).
    - Add `backend/app/repositories/activity_repository.py`: acquires a dedicated PostgreSQL transaction-scoped advisory lock (`pg_advisory_xact_lock(ACTIVITY_LOG_LOCK_KEY)` using a distinct 64-bit integer constant `ACTIVITY_LOG_LOCK_KEY != CLEANUP_LOCK_KEY`), reads the latest row's `hash` (or 64-zero genesis hash if empty), inserts the new `ActivityLog` row via `session.flush()` (never `commit()`), and provides ordered streaming reads (`ORDER BY id ASC`) for `check-log-chain`.
@@ -35,16 +38,15 @@ Build the shared, append-only, immutable, SHA-256 hash-chained `activity_log` ba
    - `N/A — backend infrastructure chore; the Activity log page (4th top-menu item, P013) is built in tasks/T008 after tasks/T003 (auth) and tasks/T004 (app shell).`
 
 ## Acceptance Criteria
-- [ ] Running `uv run alembic upgrade head` on PostgreSQL `18.6` (`maatora_test` and `maatora_dev`) creates `activity_log`, applies `maatora_app` grants, and installs the `FOR EACH STATEMENT` immutability trigger.
-- [ ] Automated pytest tests connected as `maatora_app` prove that `UPDATE`, `DELETE`, and `TRUNCATE` on `activity_log` all fail at the database level (`tdrs/T009`).
-- [ ] Automated pytest tests prove that a rolled-back Service transaction leaves zero `activity_log` rows and does **not** break `verify_log_chain()` on subsequent committed entries, while committed entries (including `Decimal`/date values round-tripped through PostgreSQL `jsonb`, `microsecond == 0` timestamps, and a PostgreSQL connection with `SET TIME ZONE 'Africa/Cairo'`) verify cleanly with canonical JSON-array hashing and reject forbidden secret keys in `details`.
-- [ ] `uv run python -m app.cli check-log-chain` exits `0` printing `row_count` and `latest_hash` on an intact chain and exits non-zero reporting the exact first tampered or missing-link entry after an owner-role test tampers with or deletes an old row (`tdrs/T009`).
-- [ ] `uv run python -m app.cli clean-up` runs safely under its advisory lock (overlapping call skips cleanly and releases the lock on error) and is wired into FastAPI's stoppable lifespan thread.
-- [ ] `uv run ruff check .`, `uv run ruff format --check .`, `uv run mypy app`, and `uv run pytest` (including `test_layers.py`) all exit `0`.
+- [x] Running `uv run alembic upgrade head` on PostgreSQL `18.6` (`maatora_test` and `maatora_dev`) creates `activity_log`, applies `maatora_app` grants, and installs the `FOR EACH STATEMENT` immutability trigger.
+- [x] Automated pytest tests connected as `maatora_app` prove that `UPDATE`, `DELETE`, and `TRUNCATE` on `activity_log` all fail at the database level (`tdrs/T009`).
+- [x] Automated pytest tests prove that a rolled-back Service transaction leaves zero `activity_log` rows and does **not** break `verify_log_chain()` on subsequent committed entries, while committed entries (including `Decimal`/date values round-tripped through PostgreSQL `jsonb`, `microsecond == 0` timestamps, and a PostgreSQL connection with `SET TIME ZONE 'Africa/Cairo'`) verify cleanly with canonical JSON-array hashing and reject forbidden secret keys in `details`.
+- [x] `uv run python -m app.cli check-log-chain` exits `0` printing `row_count` and `latest_hash` on an intact chain and exits non-zero reporting the exact first tampered or missing-link entry after an owner-role test tampers with or deletes an old row (`tdrs/T009`).
+- [x] `uv run python -m app.cli clean-up` runs safely under its advisory lock (overlapping call skips cleanly and releases the lock on error) and is wired into FastAPI's stoppable lifespan thread.
+- [x] `uv run ruff check .`, `uv run ruff format --check .`, `uv run mypy app`, and `uv run pytest` (including `test_layers.py`) all exit `0`.
 
 ## Blockers
-- The owner's database schema hasn't been handed over yet (`engineering/database.md`); this task's Database step is written from it once it arrives.
+None.
 
 ## Open Questions
 - 2026-12-12 · Where should the `activity_log` foundation live in the first 5 tasks? (Dedicated `tasks/T002` before Auth vs bundled inside Auth; Recommended: Dedicated `tasks/T002`) → Dedicated `tasks/T002` Activity Log + 90-day cleanup (`Omar`), followed by `tasks/T003` Admin Sign-In + CLI (`Omar`).
-- 2026-12-13 · Database step removed until the owner hands over his database schema (lumidren). Re-plan it with `/groom-task` when the schema arrives.

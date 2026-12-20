@@ -1,10 +1,11 @@
 # T003 · Admin sign-in, session security, and admin CLI
 
-Status: Blocked
+Status: Done
 Depends on: tasks/T001, tasks/T002
 Specs: P001, P002, P012, P013, tdrs/T001, tdrs/T002, tdrs/T003, tdrs/T004, tdrs/T006, tdrs/T007, tdrs/T008, tdrs/T009
 Owner: Omar
 Planned: 2026-12-12
+Groomed: 2026-12-19
 
 ## What
 Implement full admin authentication, session lifecycle, and admin CLI management: PostgreSQL tables (`admin_users`, `sign_in_attempts`, `revoked_tokens`), Argon2id hashing with equal-time failed sign-in protection, 5-attempt/15-minute lockout, HttpOnly SameSite=Lax HS256 JWT cookies with 2-hour sliding expiry and 12-hour absolute cap, immediate logout/deactivation checks, `app.cli` commands (`create-admin`, `deactivate-admin`, `set-password`), and the English-only Sign-In screen + route guard that lands on `/companies` after sign-in.
@@ -14,10 +15,14 @@ Implement full admin authentication, session lifecycle, and admin CLI management
 
 ## How
 1. Database:
-   - Waits for the owner's database schema, which hasn't been handed over yet (`engineering/database.md`). When it arrives, run `/groom-task` on this task to write this step from his schema.
+   - Add an Alembic migration creating the exact `tasks/T003` tables from `engineering/database.md`:
+     - `admin_users` (`id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY`, `full_name text NOT NULL CHECK (char_length(full_name) BETWEEN 1 AND 100)`, `email text NOT NULL CHECK (email = lower(email) AND char_length(email) BETWEEN 3 AND 254)`, `password_hash text NOT NULL CHECK (password_hash <> '')`, `is_active boolean NOT NULL DEFAULT true`, `password_changed_at timestamptz NULL`, `created_at timestamptz NOT NULL DEFAULT now()`, `updated_at timestamptz NOT NULL DEFAULT now()`, `CONSTRAINT admin_users_email_key UNIQUE (email)`)
+     - `sign_in_attempts` (`email text PRIMARY KEY CHECK (email = lower(email) AND email <> '')`, `failed_count integer NOT NULL DEFAULT 0 CHECK (failed_count >= 0)`, `locked_until timestamptz NULL`, `updated_at timestamptz NOT NULL DEFAULT now()`)
+     - `revoked_tokens` (`jti uuid PRIMARY KEY`, `expires_at timestamptz NOT NULL`) with index `revoked_tokens_expires_at_idx ON revoked_tokens (expires_at)` *(no `admin_id` column per `engineering/database.md`)*
+   - In the same migration, add `ALTER TABLE activity_log ADD CONSTRAINT activity_log_admin_fk FOREIGN KEY (admin_id) REFERENCES admin_users (id) ON DELETE RESTRICT`, and run `GRANT SELECT, INSERT, UPDATE ON admin_users TO maatora_app; GRANT SELECT, INSERT, UPDATE, DELETE ON sign_in_attempts TO maatora_app; GRANT SELECT, INSERT, DELETE ON revoked_tokens TO maatora_app;` (no `DELETE` on `admin_users`, `tdrs/T008`, `tdrs/T009`).
 2. Repository:
-   - Add SQLAlchemy models in `backend/app/models/auth.py`.
-   - Add `backend/app/repositories/auth_repository.py`: lookup admin by lowercase email or ID, create/update admin (explicitly setting `updated_at = now()` on `UPDATE` for CLI commands), lock & update `sign_in_attempts` via `INSERT INTO sign_in_attempts (email, failed_count, updated_at) VALUES (:email, 0, now()) ON CONFLICT (email) DO NOTHING` followed by `SELECT ... FOR UPDATE` (eliminating first-attempt concurrent insert races, `tdrs/T004`), insert/check/prune `revoked_tokens`, and prune stale unlocked `sign_in_attempts` (`updated_at < now() - interval '1 day' AND (locked_until IS NULL OR locked_until < now())`) registered into `cleanup_service.py` (`tasks/T002`). Calls `session.flush()` only; never `commit()`.
+   - Add SQLAlchemy models in `backend/app/models/auth.py` (using `uuid.UUID` for `revoked_tokens.jti`).
+   - Add `backend/app/repositories/auth_repository.py`: lookup admin by lowercase email or ID, create/update admin (explicitly setting `updated_at = now()` on `UPDATE` for CLI commands; translate `UniqueViolation` on `admin_users_email_key` to domain `ALREADY_EXISTS`), lock & update `sign_in_attempts` via `INSERT INTO sign_in_attempts (email, failed_count, updated_at) VALUES (:email, 0, now()) ON CONFLICT (email) DO NOTHING` followed by `SELECT ... FOR UPDATE` (eliminating first-attempt concurrent insert races, `tdrs/T004`), insert/check/prune `revoked_tokens` (keyed by UUID `jti`), and prune stale unlocked `sign_in_attempts` (`updated_at < now() - interval '1 day' AND (locked_until IS NULL OR locked_until < now())`) registered into `cleanup_service.py` (`tasks/T002`). Calls `session.flush()` only; never `commit()`.
 3. Validation schema:
    - Add `backend/app/schemas/auth_schemas.py`: `LoginRequest` (`ConfigDict(extra="forbid", str_strip_whitespace=False, hide_input_in_errors=True)` — stripping whitespace and lowercasing **only** `email` via `email-validator==2.4.0`, never stripping whitespace from `password`; accepting non-empty `password` without enforcing the 10-char creation rule on login so short passwords reach the service and return unified `401`), `AdminProfileResponse` (`id`, `full_name`, `email` — never `password_hash` or JWT), and password-policy validator enforcing `>= 10` characters with at least one letter and one number (`P002` rule 11, shared by CLI and future seed).
    - Add `frontend/src/schemas/auth.schema.ts` (Zod `4.6.7` + `react-hook-form 7.92.0`) checking non-empty email format and non-empty password only (never enforcing the 10-char rule client-side on sign-in, so failed attempts still hit the API, count toward lockout, and log `auth.sign_in_failed`).
@@ -41,19 +46,18 @@ Implement full admin authentication, session lifecycle, and admin CLI management
    - Build the auth route guard in `frontend/src/main.tsx` calling `GET /api/v1/auth/me` on reload, redirecting unauthenticated visits to `/sign-in`, landing signed-in admins on a minimal protected `/companies` placeholder route (replaced by the full Companies page in `tasks/T004`, so `P001` rule 7 is verifiable now), and providing a `"Sign out"` button that calls `POST /api/v1/auth/logout`, executes `queryClient.clear()`, and replaces history so browser Back shows no data (`P002` rule 5, `tdrs/T004`).
 
 ## Acceptance Criteria
-- [ ] Creating an admin via `uv run python -m app.cli create-admin` enforces required `full_name` and the 10-char letter+number password rule (rejecting weak passwords) and logs `admin.created` to `activity_log`; `maatora_app` cannot `DELETE` from `admin_users`.
-- [ ] Visiting any route while signed out redirects to `/sign-in`, which is in English and has no Sign up or "Forgot password" links (`P002`).
-- [ ] Entering a wrong email, a wrong password (including a short password), or a deactivated admin's credentials all return the exact same `"Invalid email or password"` message, and each failed attempt writes an `auth.sign_in_failed` entry with the typed email (and `admin_id` populated for known emails) to `activity_log` (`P002`, `P013`, `tdrs/T009`).
-- [ ] After 5 consecutive wrong passwords for one email (verified under concurrent parallel requests in pytest), even the right password is refused with `"Invalid email or password"` for 15 minutes; after the 15-minute cooldown expires, the counter resets cleanly (`P002` rule 8).
-- [ ] Signing in with valid credentials (case-insensitive email) sets the `HttpOnly` cookie, lands on `/companies`, survives a full page reload via `GET /api/v1/auth/me`, refreshes the sliding cookie on same-origin protected routes (never on cross-site/same-site `GET`s), and logs `auth.signed_in` in `activity_log`.
-- [ ] Deactivating a signed-in admin via `uv run python -m app.cli deactivate-admin` OR rotating their password via `set-password` forces their old session back to `/sign-in` immediately, while signing in with the new password within the exact same second succeeds (verified in pytest).
-- [ ] Clicking Sign out ends access immediately (storing `auth_time + 12h` in `revoked_tokens.expires_at` so pruning can never resurrect a refreshed copy of the same `jti`, emitting no refreshed cookie), clears `QueryClient`, logs `auth.signed_out`, and pressing browser Back shows no protected data (`P002`).
-- [ ] An expired idle session (2h), capped session (12h), or malformed JWT missing `auth_time` returns `401 SESSION_EXPIRED` / `401 UNAUTHENTICATED` and redirects to `/sign-in` (verified in pytest + UI test).
-- [ ] All backend (`ruff`, `mypy`, `pytest` on `maatora_test`) and frontend (`tsc`, `eslint`, `prettier`, `vitest`, `check:tokens`) gates pass.
+- [x] Creating an admin via `uv run python -m app.cli create-admin` enforces required `full_name` and the 10-char letter+number password rule (rejecting weak passwords) and logs `admin.created` to `activity_log`; `maatora_app` cannot `DELETE` from `admin_users`.
+- [x] Visiting any route while signed out redirects to `/sign-in`, which is in English and has no Sign up or "Forgot password" links (`P002`).
+- [x] Entering a wrong email, a wrong password (including a short password), or a deactivated admin's credentials all return the exact same `"Invalid email or password"` message, and each failed attempt writes an `auth.sign_in_failed` entry with the typed email (and `admin_id` populated for known emails) to `activity_log` (`P002`, `P013`, `tdrs/T009`).
+- [x] After 5 consecutive wrong passwords for one email (verified under concurrent parallel requests in pytest), even the right password is refused with `"Invalid email or password"` for 15 minutes; after the 15-minute cooldown expires, the counter resets cleanly (`P002` rule 8).
+- [x] Signing in with valid credentials (case-insensitive email) sets the `HttpOnly` cookie, lands on `/companies`, survives a full page reload via `GET /api/v1/auth/me`, refreshes the sliding cookie on same-origin protected routes (never on cross-site/same-site `GET`s), and logs `auth.signed_in` in `activity_log`. *(Backend/API half verified in `tests/test_auth.py`; UI half verified by hand in the browser against the real API and database on 2026-12-20.)*
+- [x] Deactivating a signed-in admin via `uv run python -m app.cli deactivate-admin` OR rotating their password via `set-password` forces their old session back to `/sign-in` immediately, while signing in with the new password within the exact same second succeeds (verified in pytest). *(Backend/API half verified in `tests/test_auth.py`; UI cache-clear & redirect to `/sign-in` / `/sign-in?expired=1` verified in `frontend/src/test/auth-redirect.test.tsx` on 2026-12-20.)*
+- [x] Clicking Sign out ends access immediately (storing `auth_time + 12h` in `revoked_tokens.expires_at` so pruning can never resurrect a refreshed copy of the same `jti`, emitting no refreshed cookie), clears `QueryClient`, logs `auth.signed_out`, and pressing browser Back shows no protected data (`P002`). *(Backend/API half verified in `tests/test_auth.py`; UI half verified by hand in the browser against the real API and database on 2026-12-20.)*
+- [x] An expired idle session (2h), capped session (12h), or malformed JWT missing `auth_time` returns `401 SESSION_EXPIRED` / `401 UNAUTHENTICATED` and redirects to `/sign-in` (verified in pytest + UI test). *(Backend/API half verified in `tests/test_auth.py`; UI redirect verified by hand on 2026-12-20: after 2 hours idle the panel went to `/sign-in?expired=1`.)*
+- [x] All backend (`ruff`, `mypy`, `pytest` on `maatora_test`) and frontend (`tsc`, `eslint`, `prettier`, `vitest`, `check:tokens`) gates pass. *(Backend gates pass: 39/39 pytest, ruff/mypy 0 errors; frontend gates pass on 2026-12-20: `npm ci`, `tsc`, `eslint`, `prettier`, `vitest` 62/62, `check:tokens`.)*
 
 ## Blockers
-- The owner's database schema hasn't been handed over yet (`engineering/database.md`); this task's Database step is written from it once it arrives.
+None.
 
 ## Open Questions
 - 2026-12-12 · Task ordering for Admin Sign-In & CLI? (Plan as `tasks/T003` depending on `T001` scaffolding and `T002` activity log; Recommended: `tasks/T003`) → Planned as `tasks/T003` (`Owner: Omar`), including `create-admin`, `deactivate-admin`, and `set-password` CLI commands so `P002` ACs are verifiable end-to-end.
-- 2026-12-13 · Database step removed until the owner hands over his database schema (lumidren). Re-plan it with `/groom-task` when the schema arrives.

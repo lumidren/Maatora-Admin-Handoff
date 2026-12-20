@@ -1,10 +1,11 @@
 # T008 · Activity log API and Activity log page
 
-Status: Blocked
+Status: Done
 Depends on: tasks/T002, tasks/T003, tasks/T004
 Specs: P001, P003, P012, P013, tdrs/T001, tdrs/T002, tdrs/T003, tdrs/T004, tdrs/T006, tdrs/T007, tdrs/T008, tdrs/T009
 Owner: Omar
 Planned: 2026-12-12
+Groomed: 2026-12-19
 
 ## What
 Expose the read-only `GET /api/v1/activity-log` endpoint (newest first, paginated 25/page, filterable by admin, action, company, and date range, returning dropdown `filter_options` for admins, actions, and companies) and build the **Activity log** page (4th top-level menu item) where signed-in admins inspect every recorded action and edit diff with zero edit or delete controls.
@@ -14,7 +15,7 @@ Expose the read-only `GET /api/v1/activity-log` endpoint (newest first, paginate
 
 ## How
 1. Database:
-   - Waits for the owner's database schema, which hasn't been handed over yet (`engineering/database.md`). When it arrives, run `/groom-task` on this task to write this step from his schema.
+   - `N/A — activity_log table, constraints (activity_log_prev_hash_key, activity_log_admin_fk, activity_log_company_fk), indexes (activity_log_occurred_at_idx, activity_log_admin_idx, activity_log_company_idx, activity_log_action_idx), maatora_app SELECT/INSERT grants, and activity_log_immutable trigger are already created by tasks/T002, tasks/T003, and tasks/T004.`
 2. Repository:
    - Extend `backend/app/repositories/activity_repository.py`:
      - Add read-only paginated query (`ORDER BY occurred_at DESC, id DESC`, `page_size` default `25`, capped at `100`) left-joining `admin_users.full_name` (nullable for unknown-email failed sign-ins and CLI/cleanup entries) and `companies.name` (nullable), supporting optional filters: `admin_id`, `action`, `company_id`, `from_ts` (`occurred_at >= :from_ts`), and `to_ts` (inclusive `occurred_at <= :to_ts` for explicit timestamps, or half-open `occurred_at < :to_exclusive_ts` for `YYYY-MM-DD` Cairo dates).
@@ -41,15 +42,14 @@ Expose the read-only `GET /api/v1/activity-log` endpoint (newest first, paginate
      - Skeleton loading rows, empty state (`"No activity entries match your filters"`), error state with Retry, keyboard navigation, token-only styling (`npm run check:tokens`), and `1024 px` / `200%` zoom compliance (`P012`).
 
 ## Acceptance Criteria
-- [ ] Signing in, editing a company profile (`tasks/T004`), and signing out (plus editing a truck's plate once `tasks/T005` lands and opening live data once `tasks/T009` lands) appear on the Activity log page in newest-first order, with edit entries showing both old and new field values (`P013` AC #1 & AC #2).
-- [ ] A failed sign-in (known or unknown email) appears as one `auth.sign_in_failed` entry showing the email that was typed (`P013` AC #3).
-- [ ] Filtering by Admin, Action, Company (including a 26th company), or a Cairo date range narrows results accurately; `Clear filters` restores the full paginated list (`25` per page) (`P013` AC #4 & rule 7).
-- [ ] There are no edit or delete buttons in the UI, and `POST`/`PATCH`/`DELETE` requests to `/api/v1/activity-log` are refused (`405`), while `maatora_app` remains blocked by DB role + trigger (`P013` AC #5, `tdrs/T009`).
-- [ ] All backend (`ruff`, `mypy`, `pytest` on `maatora_test`) and frontend (`tsc`, `eslint`, `prettier`, `vitest`, `check:tokens`) gates pass.
+- [x] Signing in, editing a company profile (`tasks/T004`), and signing out (plus editing a truck's plate once `tasks/T005` lands and opening live data once `tasks/T009` lands) appear on the Activity log page in newest-first order, with edit entries showing both old and new field values (`P013` AC #1 & AC #2). *(Backend/API half verified in `tests/test_activity_log_api.py`; UI half verified by hand in the browser against the real API and database on 2026-12-20.)*
+- [x] A failed sign-in (known or unknown email) appears as one `auth.sign_in_failed` entry showing the email that was typed (`P013` AC #3). *(Backend/API half verified in `tests/test_activity_log_api.py`; UI half verified by hand in the browser against the real API and database on 2026-12-20.)*
+- [x] Filtering by Admin, Action, Company (including a 26th company), or a Cairo date range narrows results accurately; `Clear filters` restores the full paginated list (`25` per page) (`P013` AC #4 & rule 7). *(Backend/API half verified in `tests/test_activity_log_api.py`; UI half verified by hand in the browser against the real API and database on 2026-12-20.)*
+- [x] There are no edit or delete buttons in the UI, and `POST`/`PATCH`/`DELETE` requests to `/api/v1/activity-log` are refused (`405`), while `maatora_app` remains blocked by DB role + trigger (`P013` AC #5, `tdrs/T009`). *(Backend/API `405` + DB role/trigger verified in `tests/test_activity_log_api.py` & `tests/test_activity_log.py`; UI half verified by hand in the browser against the real API and database on 2026-12-20.)*
+- [x] All backend (`ruff`, `mypy`, `pytest` on `maatora_test`) and frontend (`tsc`, `eslint`, `prettier`, `vitest`, `check:tokens`) gates pass. *(Backend gates pass: 48/48 pytest, ruff/mypy 0 errors; frontend gates pass on 2026-12-20: `npm ci`, `tsc`, `eslint`, `prettier`, `vitest` 62/62, `check:tokens`.)*
 
 ## Blockers
-- The owner's database schema hasn't been handed over yet (`engineering/database.md`); this task's Database step is written from it once it arrives.
+None.
 
 ## Open Questions
 - 2026-12-12 · How should the Activity log page populate its Admin/Company filter dropdowns without an admin management API (`tdrs/T004`) or paginated company truncation? (Return `filter_options: {admins, companies, actions}` alongside `{items, total, page, page_size}` on `GET /api/v1/activity-log` vs add a separate `/activity-log/filters` route vs free-text input; Recommended: `filter_options` on `GET /api/v1/activity-log`) → Return `filter_options: {admins: [{id, full_name}], companies: [{id, name}], actions: [...]}` alongside `{items, total, page, page_size}` on `GET /api/v1/activity-log`.
-- 2026-12-13 · Database step removed until the owner hands over his database schema (lumidren). Re-plan it with `/groom-task` when the schema arrives.

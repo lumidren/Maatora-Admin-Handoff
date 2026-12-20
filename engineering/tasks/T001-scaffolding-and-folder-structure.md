@@ -1,6 +1,6 @@
 # T001 · Scaffolding and folder structure
 
-Status: In Progress
+Status: Done
 Depends on: none
 Specs: P001, P012, tdrs/T001, tdrs/T002, tdrs/T003, tdrs/T004, tdrs/T005, tdrs/T006, tdrs/T007, tdrs/T008, tdrs/T009
 Owner: BOTH
@@ -47,14 +47,14 @@ Every Phase 2 feature task builds bottom-up inside this exact layout (`engineeri
 - [x] `backend/app/core/settings.py` loads cleanly when `.env` contains `MIGRATION_DATABASE_URL`/`TEST_*` alongside `DATABASE_URL` (`extra="ignore"`, never exposing `MIGRATION_DATABASE_URL` on `Settings`), rejects placeholder or `< 32`-byte `JWT_SECRET_KEY` without echoing secret values in validation errors, and uses `SecretStr`.
 - [x] `backend/tests/test_layers.py` passes on the clean skeleton and fails if a test injects a forbidden cross-layer import (e.g., `actions` importing `repositories`, or `repositories` importing `core.auth`).
 - [x] Starting Uvicorn (`uv run uvicorn app.main:app --reload --port 8000`) serves `/openapi.json` with `200 OK` and security headers (`X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `CSP: frame-ancestors 'none'`); unknown routes (`404`) and wrong methods (`405`) return the uniform `{ "error": ... }` envelope; `422` errors omit raw `input` values; an oversized body aborts with `413 FILE_TOO_LARGE` before multipart buffering; and a `POST` with a mismatched `Origin` or spoofed `Referer` (`http://localhost:5173.evil.com`) returns `403 BAD_ORIGIN`.
-- [ ] From `frontend/`, `npm ci`, `npx tsc --noEmit`, `npx eslint .`, `npx prettier --check .`, `npx vitest run`, and `npm run check:tokens` (passing on `tokens.css` while failing on a raw `#hex` or `px` in a component) all exit `0`.
-- [ ] Running `npm run dev` on `http://localhost:5173` renders the English-only token-styled shell using locally hosted Inter (zero external network font requests) with no horizontal page overflow at `1024 px` width and `200%` zoom.
+- [x] From `frontend/`, `npm ci`, `npx tsc --noEmit`, `npx eslint .`, `npx prettier --check .`, `npx vitest run`, and `npm run check:tokens` (passing on `tokens.css` while failing on a raw `#hex` or `px` in a component) all exit `0`. *(All exit 0 on 2026-12-20; `check:tokens` refuses a raw `#hex` or `px` in a component.)*
+- [x] Running `npm run dev` on `http://localhost:5173` renders the English-only token-styled shell using locally hosted Inter (zero external network font requests) with no horizontal page overflow at `1024 px` width and `200%` zoom. *(Verified on 2026-12-20 with Inter bundled from `@fontsource-variable/inter` 5.3.0 (no external font requests); no sideways scrolling at 1024 px or 200% zoom.)*
 
 ## Blockers
 None.
 
 ## Open Questions
-- 2026-12-12 · First 5 tasks lineup & `T001` ownership? (Clean dependency order with `T001` BOTH vs full 17-table checklist order vs split scaffolding; Recommended: Clean dependency order with `T001` BOTH) → Clean dependency order: `T001` Scaffolding (`BOTH`), `T002` Activity Log + 90-day cleanup (`Omar`), `T003` Admin Sign-In + CLI (`Omar`), `T004` Companies + Profile + Contracts + Subscriptions (`lumidren`), `T005` Trucks (`lumidren`).
+- 2026-12-12 · First 5 tasks lineup & `T001` ownership? (Clean dependency order with `T001` BOTH vs full 17-table order vs split scaffolding; Recommended: Clean dependency order with `T001` BOTH) → Clean dependency order: `T001` Scaffolding (`BOTH`), `T002` Activity Log + 90-day cleanup (`Omar`), `T003` Admin Sign-In + CLI (`Omar`), `T004` Companies + Profile + Contracts + Subscriptions (`lumidren`), `T005` Trucks (`lumidren`).
 - 2026-12-12 · Alembic migration strategy in `T001`? (Incremental empty baseline revision vs full 17-table initial migration; Recommended: Incremental empty baseline revision) → Incremental Alembic migrations: empty baseline revision in `T001`, then each task adds its own tables/indexes/triggers.
 - 2026-12-12 · Stack verification without adding an unspec'd health route? (No custom health endpoint — verify via `/openapi.json`, `alembic`/`pytest`, static shell vs add `GET /api/v1/health`; Recommended: No custom health endpoint) → No custom health endpoint; verify FastAPI via `/openapi.json`, DB via `alembic`/`pytest`, and UI via static token-styled shell.
 - 2026-12-12 · `frontend/src/api/` client & `shadcn` helper packages in `T001`? (Native `fetch` + hand-written TS types & defer `shadcn init` until helper packages pinned in `tdrs/T006` vs include `shadcn init` now; Recommended: Native `fetch` + defer `shadcn init`) → Native `fetch` client + hand-written TS types; scaffold Tailwind v4 + `tokens.css` + `check:tokens` now and defer `shadcn init` until lumidren pins helper packages in `tdrs/T006`.
