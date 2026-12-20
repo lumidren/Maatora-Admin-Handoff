@@ -1,0 +1,1308 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 3040 1910" width="3040" height="1910" role="img" aria-labelledby="erd-title">
+  <title id="erd-title">Maatora Admin Dashboard — PostgreSQL 18.6 Entity-Relationship Diagram (17 Tables)</title>
+  <defs>
+    <style>
+      text { font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif; }
+      .doc-title { font-size: 26px; font-weight: 800; fill: #0F172A; }
+      .doc-sub { font-size: 14px; font-weight: 500; fill: #475569; }
+      .zone-lbl { font-size: 12.5px; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; }
+      .tbl-title { font-size: 15px; font-weight: 700; fill: #FFFFFF; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+      .tbl-task { font-size: 11px; font-weight: 700; fill: #FFFFFF; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+      .tbl-badge { font-size: 10px; font-weight: 700; fill: #F8FAFC; letter-spacing: 0.03em; }
+      .key-tag { font-size: 9.5px; font-weight: 800; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+      .col-name { font-size: 12.5px; font-weight: 500; fill: #1E293B; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+      .col-name-pk { font-size: 12.5px; font-weight: 700; fill: #0F172A; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+      .col-type { font-size: 11.5px; font-weight: 400; fill: #64748B; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+      .edge-pill { font-size: 10.5px; font-weight: 700; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+    </style>
+    <filter id="shadow" x="-4%" y="-4%" width="108%" height="110%">
+      <feDropShadow dx="0" dy="2" stdDeviation="3" flood-color="#0F172A" flood-opacity="0.07"/>
+    </filter>
+  </defs>
+  <rect width="3040" height="1910" fill="#FFFFFF"/>
+  <text x="155" y="40" class="doc-title">Maatora Admin Dashboard — Entity-Relationship Diagram (PostgreSQL 18.6)</text>
+  <text x="155" y="64" class="doc-sub">17 tables · 24 foreign-key relationships · Crow's Foot notation with explicit cardinality · ON DELETE RESTRICT on all FKs · Every column, type and key shown</text>
+  <text x="155" y="96" class="zone-lbl" fill="#1E3A5F">AUTH, SESSIONS &amp; AUDIT</text>
+  <text x="885" y="96" class="zone-lbl" fill="#0F5132">COMPANIES, FLEET &amp; SHIPMENTS</text>
+  <text x="1615" y="96" class="zone-lbl" fill="#4C1D95">FILES, CONTRACTS, INSTALLS &amp; BILLING</text>
+  <text x="2345" y="96" class="zone-lbl" fill="#4C1D95">PURCHASES, STOCK, TELEMETRY &amp; ALERTS</text>
+  <g id="tbl-admin_users">
+    <rect x="155" y="200" width="540" height="224" rx="10" fill="#FFFFFF" stroke="#B8CCE0" stroke-width="1.8" filter="url(#shadow)"/>
+    <path d="M 165 200 H 685 Q 695 200 695 210 V 238 H 155 V 210 Q 155 200 165 200 Z" fill="#1E3A5F"/>
+    <text x="169" y="224" class="tbl-title">admin_users</text>
+    <rect x="641" y="209" width="42" height="20" rx="4" fill="rgba(255,255,255,0.2)"/>
+    <text x="662.0" y="223" text-anchor="middle" class="tbl-task">T003</text>
+    <rect x="165" y="241" width="24" height="16" rx="3" fill="#FEF3C7" stroke="#F59E0B" stroke-width="0.9"/>
+    <text x="177.0" y="252.5" text-anchor="middle" class="key-tag" fill="#92400E">PK</text>
+    <circle cx="241" cy="249.0" r="3.2" fill="#334155"/>
+    <text x="253" y="253" class="col-name-pk">id</text>
+    <text x="683" y="253" text-anchor="end" class="col-type">bigint identity</text>
+    <rect x="156" y="260" width="538" height="22" fill="#FAFAFA"/>
+    <line x1="156" y1="260" x2="694" y2="260" stroke="#EFEFEF" stroke-width="1"/>
+    <circle cx="241" cy="271.0" r="3.2" fill="#334155"/>
+    <text x="253" y="275" class="col-name">full_name</text>
+    <text x="683" y="275" text-anchor="end" class="col-type">text (1..100)</text>
+    <line x1="156" y1="282" x2="694" y2="282" stroke="#EFEFEF" stroke-width="1"/>
+    <rect x="165" y="285" width="24" height="16" rx="3" fill="#DBEAFE" stroke="#60A5FA" stroke-width="0.9"/>
+    <text x="177.0" y="296.5" text-anchor="middle" class="key-tag" fill="#1E40AF">UK</text>
+    <circle cx="241" cy="293.0" r="3.2" fill="#334155"/>
+    <text x="253" y="297" class="col-name">email</text>
+    <text x="683" y="297" text-anchor="end" class="col-type">text lower (3..254)</text>
+    <rect x="156" y="304" width="538" height="22" fill="#FAFAFA"/>
+    <line x1="156" y1="304" x2="694" y2="304" stroke="#EFEFEF" stroke-width="1"/>
+    <circle cx="241" cy="315.0" r="3.2" fill="#334155"/>
+    <text x="253" y="319" class="col-name">password_hash</text>
+    <text x="683" y="319" text-anchor="end" class="col-type">text (Argon2id)</text>
+    <line x1="156" y1="326" x2="694" y2="326" stroke="#EFEFEF" stroke-width="1"/>
+    <circle cx="241" cy="337.0" r="3.2" fill="#334155"/>
+    <text x="253" y="341" class="col-name">is_active</text>
+    <text x="683" y="341" text-anchor="end" class="col-type">boolean = true</text>
+    <rect x="156" y="348" width="538" height="22" fill="#FAFAFA"/>
+    <line x1="156" y1="348" x2="694" y2="348" stroke="#EFEFEF" stroke-width="1"/>
+    <circle cx="241" cy="359.0" r="3.2" fill="#FFFFFF" stroke="#94A3B8" stroke-width="1.3"/>
+    <text x="253" y="363" class="col-name">password_changed_at</text>
+    <text x="683" y="363" text-anchor="end" class="col-type">timestamptz  NULL</text>
+    <line x1="156" y1="370" x2="694" y2="370" stroke="#EFEFEF" stroke-width="1"/>
+    <circle cx="241" cy="381.0" r="3.2" fill="#334155"/>
+    <text x="253" y="385" class="col-name">created_at</text>
+    <text x="683" y="385" text-anchor="end" class="col-type">timestamptz</text>
+    <rect x="156" y="392" width="538" height="22" fill="#FAFAFA"/>
+    <line x1="156" y1="392" x2="694" y2="392" stroke="#EFEFEF" stroke-width="1"/>
+    <circle cx="241" cy="403.0" r="3.2" fill="#334155"/>
+    <text x="253" y="407" class="col-name">updated_at</text>
+    <text x="683" y="407" text-anchor="end" class="col-type">timestamptz</text>
+  </g>
+  <g id="tbl-activity_log">
+    <rect x="155" y="510" width="540" height="268" rx="10" fill="#FFFFFF" stroke="#B8CCE0" stroke-width="1.8" filter="url(#shadow)"/>
+    <path d="M 165 510 H 685 Q 695 510 695 520 V 548 H 155 V 520 Q 155 510 165 510 Z" fill="#1E3A5F"/>
+    <text x="169" y="534" class="tbl-title">activity_log</text>
+    <rect x="641" y="519" width="42" height="20" rx="4" fill="rgba(255,255,255,0.2)"/>
+    <text x="662.0" y="533" text-anchor="middle" class="tbl-task">T002</text>
+    <rect x="503.2" y="519" width="129.8" height="20" rx="4" fill="rgba(255,255,255,0.16)"/>
+    <text x="568.1" y="533" text-anchor="middle" class="tbl-badge">APPEND-ONLY TRIGGER</text>
+    <rect x="165" y="551" width="24" height="16" rx="3" fill="#FEF3C7" stroke="#F59E0B" stroke-width="0.9"/>
+    <text x="177.0" y="562.5" text-anchor="middle" class="key-tag" fill="#92400E">PK</text>
+    <circle cx="241" cy="559.0" r="3.2" fill="#334155"/>
+    <text x="253" y="563" class="col-name-pk">id</text>
+    <text x="683" y="563" text-anchor="end" class="col-type">bigint identity</text>
+    <rect x="156" y="570" width="538" height="22" fill="#FAFAFA"/>
+    <line x1="156" y1="570" x2="694" y2="570" stroke="#EFEFEF" stroke-width="1"/>
+    <circle cx="241" cy="581.0" r="3.2" fill="#334155"/>
+    <text x="253" y="585" class="col-name">occurred_at</text>
+    <text x="683" y="585" text-anchor="end" class="col-type">timestamptz</text>
+    <line x1="156" y1="592" x2="694" y2="592" stroke="#EFEFEF" stroke-width="1"/>
+    <rect x="165" y="595" width="24" height="16" rx="3" fill="#EDE9FE" stroke="#8B5CF6" stroke-width="0.9"/>
+    <text x="177.0" y="606.5" text-anchor="middle" class="key-tag" fill="#5B21B6">FK</text>
+    <circle cx="241" cy="603.0" r="3.2" fill="#FFFFFF" stroke="#94A3B8" stroke-width="1.3"/>
+    <text x="253" y="607" class="col-name">admin_id</text>
+    <text x="683" y="607" text-anchor="end" class="col-type">bigint  NULL</text>
+    <rect x="156" y="614" width="538" height="22" fill="#FAFAFA"/>
+    <line x1="156" y1="614" x2="694" y2="614" stroke="#EFEFEF" stroke-width="1"/>
+    <circle cx="241" cy="625.0" r="3.2" fill="#334155"/>
+    <text x="253" y="629" class="col-name">action</text>
+    <text x="683" y="629" text-anchor="end" class="col-type">text</text>
+    <line x1="156" y1="636" x2="694" y2="636" stroke="#EFEFEF" stroke-width="1"/>
+    <circle cx="241" cy="647.0" r="3.2" fill="#334155"/>
+    <text x="253" y="651" class="col-name">record_type</text>
+    <text x="683" y="651" text-anchor="end" class="col-type">text</text>
+    <rect x="156" y="658" width="538" height="22" fill="#FAFAFA"/>
+    <line x1="156" y1="658" x2="694" y2="658" stroke="#EFEFEF" stroke-width="1"/>
+    <circle cx="241" cy="669.0" r="3.2" fill="#334155"/>
+    <text x="253" y="673" class="col-name">record_id</text>
+    <text x="683" y="673" text-anchor="end" class="col-type">text</text>
+    <line x1="156" y1="680" x2="694" y2="680" stroke="#EFEFEF" stroke-width="1"/>
+    <rect x="165" y="683" width="24" height="16" rx="3" fill="#EDE9FE" stroke="#8B5CF6" stroke-width="0.9"/>
+    <text x="177.0" y="694.5" text-anchor="middle" class="key-tag" fill="#5B21B6">FK</text>
+    <circle cx="241" cy="691.0" r="3.2" fill="#FFFFFF" stroke="#94A3B8" stroke-width="1.3"/>
+    <text x="253" y="695" class="col-name">company_id</text>
+    <text x="683" y="695" text-anchor="end" class="col-type">bigint  NULL</text>
+    <rect x="156" y="702" width="538" height="22" fill="#FAFAFA"/>
+    <line x1="156" y1="702" x2="694" y2="702" stroke="#EFEFEF" stroke-width="1"/>
+    <circle cx="241" cy="713.0" r="3.2" fill="#334155"/>
+    <text x="253" y="717" class="col-name">details</text>
+    <text x="683" y="717" text-anchor="end" class="col-type">jsonb {}</text>
+    <line x1="156" y1="724" x2="694" y2="724" stroke="#EFEFEF" stroke-width="1"/>
+    <rect x="165" y="727" width="24" height="16" rx="3" fill="#DBEAFE" stroke="#60A5FA" stroke-width="0.9"/>
+    <text x="177.0" y="738.5" text-anchor="middle" class="key-tag" fill="#1E40AF">UK</text>
+    <circle cx="241" cy="735.0" r="3.2" fill="#334155"/>
+    <text x="253" y="739" class="col-name">prev_hash</text>
+    <text x="683" y="739" text-anchor="end" class="col-type">char(64) hex</text>
+    <rect x="156" y="746" width="538" height="22" fill="#FAFAFA"/>
+    <line x1="156" y1="746" x2="694" y2="746" stroke="#EFEFEF" stroke-width="1"/>
+    <circle cx="241" cy="757.0" r="3.2" fill="#334155"/>
+    <text x="253" y="761" class="col-name">hash</text>
+    <text x="683" y="761" text-anchor="end" class="col-type">char(64) hex</text>
+  </g>
+  <g id="tbl-live_view_visits">
+    <rect x="155" y="1305" width="540" height="136" rx="10" fill="#FFFFFF" stroke="#B8CCE0" stroke-width="1.8" filter="url(#shadow)"/>
+    <path d="M 165 1305 H 685 Q 695 1305 695 1315 V 1343 H 155 V 1315 Q 155 1305 165 1305 Z" fill="#1E3A5F"/>
+    <text x="169" y="1329" class="tbl-title">live_view_visits</text>
+    <rect x="641" y="1314" width="42" height="20" rx="4" fill="rgba(255,255,255,0.2)"/>
+    <text x="662.0" y="1328" text-anchor="middle" class="tbl-task">T009</text>
+    <rect x="583.8" y="1314" width="49.2" height="20" rx="4" fill="rgba(255,255,255,0.16)"/>
+    <text x="608.4" y="1328" text-anchor="middle" class="tbl-badge">PRUNED</text>
+    <rect x="165" y="1346" width="24" height="16" rx="3" fill="#FEF3C7" stroke="#F59E0B" stroke-width="0.9"/>
+    <text x="177.0" y="1357.5" text-anchor="middle" class="key-tag" fill="#92400E">PK</text>
+    <rect x="193" y="1346" width="24" height="16" rx="3" fill="#EDE9FE" stroke="#8B5CF6" stroke-width="0.9"/>
+    <text x="205.0" y="1357.5" text-anchor="middle" class="key-tag" fill="#5B21B6">FK</text>
+    <circle cx="241" cy="1354.0" r="3.2" fill="#334155"/>
+    <text x="253" y="1358" class="col-name-pk">admin_id</text>
+    <text x="683" y="1358" text-anchor="end" class="col-type">bigint</text>
+    <rect x="156" y="1365" width="538" height="22" fill="#FAFAFA"/>
+    <line x1="156" y1="1365" x2="694" y2="1365" stroke="#EFEFEF" stroke-width="1"/>
+    <rect x="165" y="1368" width="24" height="16" rx="3" fill="#FEF3C7" stroke="#F59E0B" stroke-width="0.9"/>
+    <text x="177.0" y="1379.5" text-anchor="middle" class="key-tag" fill="#92400E">PK</text>
+    <rect x="193" y="1368" width="24" height="16" rx="3" fill="#EDE9FE" stroke="#8B5CF6" stroke-width="0.9"/>
+    <text x="205.0" y="1379.5" text-anchor="middle" class="key-tag" fill="#5B21B6">FK</text>
+    <circle cx="241" cy="1376.0" r="3.2" fill="#334155"/>
+    <text x="253" y="1380" class="col-name-pk">shipment_id</text>
+    <text x="683" y="1380" text-anchor="end" class="col-type">bigint</text>
+    <line x1="156" y1="1387" x2="694" y2="1387" stroke="#EFEFEF" stroke-width="1"/>
+    <rect x="165" y="1390" width="24" height="16" rx="3" fill="#FEF3C7" stroke="#F59E0B" stroke-width="0.9"/>
+    <text x="177.0" y="1401.5" text-anchor="middle" class="key-tag" fill="#92400E">PK</text>
+    <circle cx="241" cy="1398.0" r="3.2" fill="#334155"/>
+    <text x="253" y="1402" class="col-name-pk">session_jti</text>
+    <text x="683" y="1402" text-anchor="end" class="col-type">uuid</text>
+    <rect x="156" y="1409" width="538" height="22" fill="#FAFAFA"/>
+    <line x1="156" y1="1409" x2="694" y2="1409" stroke="#EFEFEF" stroke-width="1"/>
+    <circle cx="241" cy="1420.0" r="3.2" fill="#334155"/>
+    <text x="253" y="1424" class="col-name">last_called_at</text>
+    <text x="683" y="1424" text-anchor="end" class="col-type">timestamptz</text>
+  </g>
+  <g id="tbl-sign_in_attempts">
+    <rect x="155" y="1565" width="540" height="136" rx="10" fill="#FFFFFF" stroke="#B8CCE0" stroke-width="1.8" filter="url(#shadow)"/>
+    <path d="M 165 1565 H 685 Q 695 1565 695 1575 V 1603 H 155 V 1575 Q 155 1565 165 1565 Z" fill="#1E3A5F"/>
+    <text x="169" y="1589" class="tbl-title">sign_in_attempts</text>
+    <rect x="641" y="1574" width="42" height="20" rx="4" fill="rgba(255,255,255,0.2)"/>
+    <text x="662.0" y="1588" text-anchor="middle" class="tbl-task">T003</text>
+    <rect x="559.0" y="1574" width="74.0" height="20" rx="4" fill="rgba(255,255,255,0.16)"/>
+    <text x="596.0" y="1588" text-anchor="middle" class="tbl-badge">STANDALONE</text>
+    <rect x="165" y="1606" width="24" height="16" rx="3" fill="#FEF3C7" stroke="#F59E0B" stroke-width="0.9"/>
+    <text x="177.0" y="1617.5" text-anchor="middle" class="key-tag" fill="#92400E">PK</text>
+    <circle cx="241" cy="1614.0" r="3.2" fill="#334155"/>
+    <text x="253" y="1618" class="col-name-pk">email</text>
+    <text x="683" y="1618" text-anchor="end" class="col-type">text lower</text>
+    <rect x="156" y="1625" width="538" height="22" fill="#FAFAFA"/>
+    <line x1="156" y1="1625" x2="694" y2="1625" stroke="#EFEFEF" stroke-width="1"/>
+    <circle cx="241" cy="1636.0" r="3.2" fill="#334155"/>
+    <text x="253" y="1640" class="col-name">failed_count</text>
+    <text x="683" y="1640" text-anchor="end" class="col-type">integer &gt;= 0</text>
+    <line x1="156" y1="1647" x2="694" y2="1647" stroke="#EFEFEF" stroke-width="1"/>
+    <circle cx="241" cy="1658.0" r="3.2" fill="#FFFFFF" stroke="#94A3B8" stroke-width="1.3"/>
+    <text x="253" y="1662" class="col-name">locked_until</text>
+    <text x="683" y="1662" text-anchor="end" class="col-type">timestamptz  NULL</text>
+    <rect x="156" y="1669" width="538" height="22" fill="#FAFAFA"/>
+    <line x1="156" y1="1669" x2="694" y2="1669" stroke="#EFEFEF" stroke-width="1"/>
+    <circle cx="241" cy="1680.0" r="3.2" fill="#334155"/>
+    <text x="253" y="1684" class="col-name">updated_at</text>
+    <text x="683" y="1684" text-anchor="end" class="col-type">timestamptz</text>
+  </g>
+  <g id="tbl-revoked_tokens">
+    <rect x="155" y="1770" width="540" height="92" rx="10" fill="#FFFFFF" stroke="#B8CCE0" stroke-width="1.8" filter="url(#shadow)"/>
+    <path d="M 165 1770 H 685 Q 695 1770 695 1780 V 1808 H 155 V 1780 Q 155 1770 165 1770 Z" fill="#1E3A5F"/>
+    <text x="169" y="1794" class="tbl-title">revoked_tokens</text>
+    <rect x="641" y="1779" width="42" height="20" rx="4" fill="rgba(255,255,255,0.2)"/>
+    <text x="662.0" y="1793" text-anchor="middle" class="tbl-task">T003</text>
+    <rect x="559.0" y="1779" width="74.0" height="20" rx="4" fill="rgba(255,255,255,0.16)"/>
+    <text x="596.0" y="1793" text-anchor="middle" class="tbl-badge">STANDALONE</text>
+    <rect x="165" y="1811" width="24" height="16" rx="3" fill="#FEF3C7" stroke="#F59E0B" stroke-width="0.9"/>
+    <text x="177.0" y="1822.5" text-anchor="middle" class="key-tag" fill="#92400E">PK</text>
+    <circle cx="241" cy="1819.0" r="3.2" fill="#334155"/>
+    <text x="253" y="1823" class="col-name-pk">jti</text>
+    <text x="683" y="1823" text-anchor="end" class="col-type">uuid</text>
+    <rect x="156" y="1830" width="538" height="22" fill="#FAFAFA"/>
+    <line x1="156" y1="1830" x2="694" y2="1830" stroke="#EFEFEF" stroke-width="1"/>
+    <circle cx="241" cy="1841.0" r="3.2" fill="#334155"/>
+    <text x="253" y="1845" class="col-name">expires_at</text>
+    <text x="683" y="1845" text-anchor="end" class="col-type">timestamptz</text>
+  </g>
+  <g id="tbl-companies">
+    <rect x="885" y="200" width="540" height="312" rx="10" fill="#FFFFFF" stroke="#B3D9C6" stroke-width="1.8" filter="url(#shadow)"/>
+    <path d="M 895 200 H 1415 Q 1425 200 1425 210 V 238 H 885 V 210 Q 885 200 895 200 Z" fill="#0F5132"/>
+    <text x="899" y="224" class="tbl-title">companies</text>
+    <rect x="1371" y="209" width="42" height="20" rx="4" fill="rgba(255,255,255,0.2)"/>
+    <text x="1392.0" y="223" text-anchor="middle" class="tbl-task">T004</text>
+    <rect x="895" y="241" width="24" height="16" rx="3" fill="#FEF3C7" stroke="#F59E0B" stroke-width="0.9"/>
+    <text x="907.0" y="252.5" text-anchor="middle" class="key-tag" fill="#92400E">PK</text>
+    <circle cx="971" cy="249.0" r="3.2" fill="#334155"/>
+    <text x="983" y="253" class="col-name-pk">id</text>
+    <text x="1413" y="253" text-anchor="end" class="col-type">bigint identity</text>
+    <rect x="886" y="260" width="538" height="22" fill="#FAFAFA"/>
+    <line x1="886" y1="260" x2="1424" y2="260" stroke="#EFEFEF" stroke-width="1"/>
+    <rect x="895" y="263" width="24" height="16" rx="3" fill="#DBEAFE" stroke="#60A5FA" stroke-width="0.9"/>
+    <text x="907.0" y="274.5" text-anchor="middle" class="key-tag" fill="#1E40AF">UK</text>
+    <circle cx="971" cy="271.0" r="3.2" fill="#334155"/>
+    <text x="983" y="275" class="col-name">name</text>
+    <text x="1413" y="275" text-anchor="end" class="col-type">text (1..100, ci)</text>
+    <line x1="886" y1="282" x2="1424" y2="282" stroke="#EFEFEF" stroke-width="1"/>
+    <circle cx="971" cy="293.0" r="3.2" fill="#334155"/>
+    <text x="983" y="297" class="col-name">contract_signed_on</text>
+    <text x="1413" y="297" text-anchor="end" class="col-type">date</text>
+    <rect x="886" y="304" width="538" height="22" fill="#FAFAFA"/>
+    <line x1="886" y1="304" x2="1424" y2="304" stroke="#EFEFEF" stroke-width="1"/>
+    <circle cx="971" cy="315.0" r="3.2" fill="#334155"/>
+    <text x="983" y="319" class="col-name">contract_starts_on</text>
+    <text x="1413" y="319" text-anchor="end" class="col-type">date</text>
+    <line x1="886" y1="326" x2="1424" y2="326" stroke="#EFEFEF" stroke-width="1"/>
+    <circle cx="971" cy="337.0" r="3.2" fill="#334155"/>
+    <text x="983" y="341" class="col-name">contact_name</text>
+    <text x="1413" y="341" text-anchor="end" class="col-type">text (1..100)</text>
+    <rect x="886" y="348" width="538" height="22" fill="#FAFAFA"/>
+    <line x1="886" y1="348" x2="1424" y2="348" stroke="#EFEFEF" stroke-width="1"/>
+    <circle cx="971" cy="359.0" r="3.2" fill="#334155"/>
+    <text x="983" y="363" class="col-name">contact_phone</text>
+    <text x="1413" y="363" text-anchor="end" class="col-type">text (E.164)</text>
+    <line x1="886" y1="370" x2="1424" y2="370" stroke="#EFEFEF" stroke-width="1"/>
+    <circle cx="971" cy="381.0" r="3.2" fill="#334155"/>
+    <text x="983" y="385" class="col-name">contact_email</text>
+    <text x="1413" y="385" text-anchor="end" class="col-type">text (3..254)</text>
+    <rect x="886" y="392" width="538" height="22" fill="#FAFAFA"/>
+    <line x1="886" y1="392" x2="1424" y2="392" stroke="#EFEFEF" stroke-width="1"/>
+    <circle cx="971" cy="403.0" r="3.2" fill="#334155"/>
+    <text x="983" y="407" class="col-name">contact_address</text>
+    <text x="1413" y="407" text-anchor="end" class="col-type">text (1..500)</text>
+    <line x1="886" y1="414" x2="1424" y2="414" stroke="#EFEFEF" stroke-width="1"/>
+    <circle cx="971" cy="425.0" r="3.2" fill="#334155"/>
+    <text x="983" y="429" class="col-name">is_active</text>
+    <text x="1413" y="429" text-anchor="end" class="col-type">boolean = true</text>
+    <rect x="886" y="436" width="538" height="22" fill="#FAFAFA"/>
+    <line x1="886" y1="436" x2="1424" y2="436" stroke="#EFEFEF" stroke-width="1"/>
+    <circle cx="971" cy="447.0" r="3.2" fill="#334155"/>
+    <text x="983" y="451" class="col-name">version</text>
+    <text x="1413" y="451" text-anchor="end" class="col-type">integer &gt;= 1</text>
+    <line x1="886" y1="458" x2="1424" y2="458" stroke="#EFEFEF" stroke-width="1"/>
+    <circle cx="971" cy="469.0" r="3.2" fill="#334155"/>
+    <text x="983" y="473" class="col-name">created_at</text>
+    <text x="1413" y="473" text-anchor="end" class="col-type">timestamptz</text>
+    <rect x="886" y="480" width="538" height="22" fill="#FAFAFA"/>
+    <line x1="886" y1="480" x2="1424" y2="480" stroke="#EFEFEF" stroke-width="1"/>
+    <circle cx="971" cy="491.0" r="3.2" fill="#334155"/>
+    <text x="983" y="495" class="col-name">updated_at</text>
+    <text x="1413" y="495" text-anchor="end" class="col-type">timestamptz</text>
+  </g>
+  <g id="tbl-trucks">
+    <rect x="885" y="595" width="540" height="268" rx="10" fill="#FFFFFF" stroke="#E8C5B5" stroke-width="1.8" filter="url(#shadow)"/>
+    <path d="M 895 595 H 1415 Q 1425 595 1425 605 V 633 H 885 V 605 Q 885 595 895 595 Z" fill="#7C2D12"/>
+    <text x="899" y="619" class="tbl-title">trucks</text>
+    <rect x="1371" y="604" width="42" height="20" rx="4" fill="rgba(255,255,255,0.2)"/>
+    <text x="1392.0" y="618" text-anchor="middle" class="tbl-task">T005</text>
+    <rect x="1295.2" y="604" width="67.8" height="20" rx="4" fill="rgba(255,255,255,0.16)"/>
+    <text x="1329.1" y="618" text-anchor="middle" class="tbl-badge">90D PURGE</text>
+    <rect x="895" y="636" width="24" height="16" rx="3" fill="#FEF3C7" stroke="#F59E0B" stroke-width="0.9"/>
+    <text x="907.0" y="647.5" text-anchor="middle" class="key-tag" fill="#92400E">PK</text>
+    <rect x="923" y="636" width="30" height="16" rx="3" fill="#F3E8FF" stroke="#A855F7" stroke-width="0.9"/>
+    <text x="938.0" y="647.5" text-anchor="middle" class="key-tag" fill="#6B21A8">UK*</text>
+    <circle cx="971" cy="644.0" r="3.2" fill="#334155"/>
+    <text x="983" y="648" class="col-name-pk">id</text>
+    <text x="1413" y="648" text-anchor="end" class="col-type">bigint identity</text>
+    <rect x="886" y="655" width="538" height="22" fill="#FAFAFA"/>
+    <line x1="886" y1="655" x2="1424" y2="655" stroke="#EFEFEF" stroke-width="1"/>
+    <rect x="895" y="658" width="24" height="16" rx="3" fill="#EDE9FE" stroke="#8B5CF6" stroke-width="0.9"/>
+    <text x="907.0" y="669.5" text-anchor="middle" class="key-tag" fill="#5B21B6">FK</text>
+    <rect x="923" y="658" width="30" height="16" rx="3" fill="#F3E8FF" stroke="#A855F7" stroke-width="0.9"/>
+    <text x="938.0" y="669.5" text-anchor="middle" class="key-tag" fill="#6B21A8">UK*</text>
+    <circle cx="971" cy="666.0" r="3.2" fill="#334155"/>
+    <text x="983" y="670" class="col-name">company_id</text>
+    <text x="1413" y="670" text-anchor="end" class="col-type">bigint</text>
+    <line x1="886" y1="677" x2="1424" y2="677" stroke="#EFEFEF" stroke-width="1"/>
+    <rect x="895" y="680" width="30" height="16" rx="3" fill="#E0F2FE" stroke="#38BDF8" stroke-width="0.9"/>
+    <text x="910.0" y="691.5" text-anchor="middle" class="key-tag" fill="#0369A1">pUK</text>
+    <circle cx="971" cy="688.0" r="3.2" fill="#334155"/>
+    <text x="983" y="692" class="col-name">plate</text>
+    <text x="1413" y="692" text-anchor="end" class="col-type">text (norm AR)</text>
+    <rect x="886" y="699" width="538" height="22" fill="#FAFAFA"/>
+    <line x1="886" y1="699" x2="1424" y2="699" stroke="#EFEFEF" stroke-width="1"/>
+    <circle cx="971" cy="710.0" r="3.2" fill="#FFFFFF" stroke="#94A3B8" stroke-width="1.3"/>
+    <text x="983" y="714" class="col-name">model</text>
+    <text x="1413" y="714" text-anchor="end" class="col-type">text (1..100)  NULL</text>
+    <line x1="886" y1="721" x2="1424" y2="721" stroke="#EFEFEF" stroke-width="1"/>
+    <circle cx="971" cy="732.0" r="3.2" fill="#FFFFFF" stroke="#94A3B8" stroke-width="1.3"/>
+    <text x="983" y="736" class="col-name">note</text>
+    <text x="1413" y="736" text-anchor="end" class="col-type">text (&lt;=500)  NULL</text>
+    <rect x="886" y="743" width="538" height="22" fill="#FAFAFA"/>
+    <line x1="886" y1="743" x2="1424" y2="743" stroke="#EFEFEF" stroke-width="1"/>
+    <circle cx="971" cy="754.0" r="3.2" fill="#FFFFFF" stroke="#94A3B8" stroke-width="1.3"/>
+    <text x="983" y="758" class="col-name">archived_at</text>
+    <text x="1413" y="758" text-anchor="end" class="col-type">timestamptz  NULL</text>
+    <line x1="886" y1="765" x2="1424" y2="765" stroke="#EFEFEF" stroke-width="1"/>
+    <rect x="895" y="768" width="24" height="16" rx="3" fill="#EDE9FE" stroke="#8B5CF6" stroke-width="0.9"/>
+    <text x="907.0" y="779.5" text-anchor="middle" class="key-tag" fill="#5B21B6">FK</text>
+    <circle cx="971" cy="776.0" r="3.2" fill="#FFFFFF" stroke="#94A3B8" stroke-width="1.3"/>
+    <text x="983" y="780" class="col-name">archived_by</text>
+    <text x="1413" y="780" text-anchor="end" class="col-type">bigint  NULL</text>
+    <rect x="886" y="787" width="538" height="22" fill="#FAFAFA"/>
+    <line x1="886" y1="787" x2="1424" y2="787" stroke="#EFEFEF" stroke-width="1"/>
+    <circle cx="971" cy="798.0" r="3.2" fill="#334155"/>
+    <text x="983" y="802" class="col-name">version</text>
+    <text x="1413" y="802" text-anchor="end" class="col-type">integer &gt;= 1</text>
+    <line x1="886" y1="809" x2="1424" y2="809" stroke="#EFEFEF" stroke-width="1"/>
+    <circle cx="971" cy="820.0" r="3.2" fill="#334155"/>
+    <text x="983" y="824" class="col-name">created_at</text>
+    <text x="1413" y="824" text-anchor="end" class="col-type">timestamptz</text>
+    <rect x="886" y="831" width="538" height="22" fill="#FAFAFA"/>
+    <line x1="886" y1="831" x2="1424" y2="831" stroke="#EFEFEF" stroke-width="1"/>
+    <circle cx="971" cy="842.0" r="3.2" fill="#334155"/>
+    <text x="983" y="846" class="col-name">updated_at</text>
+    <text x="1413" y="846" text-anchor="end" class="col-type">timestamptz</text>
+  </g>
+  <g id="tbl-drivers">
+    <rect x="885" y="945" width="540" height="246" rx="10" fill="#FFFFFF" stroke="#E8C5B5" stroke-width="1.8" filter="url(#shadow)"/>
+    <path d="M 895 945 H 1415 Q 1425 945 1425 955 V 983 H 885 V 955 Q 885 945 895 945 Z" fill="#7C2D12"/>
+    <text x="899" y="969" class="tbl-title">drivers</text>
+    <rect x="1371" y="954" width="42" height="20" rx="4" fill="rgba(255,255,255,0.2)"/>
+    <text x="1392.0" y="968" text-anchor="middle" class="tbl-task">T011</text>
+    <rect x="1295.2" y="954" width="67.8" height="20" rx="4" fill="rgba(255,255,255,0.16)"/>
+    <text x="1329.1" y="968" text-anchor="middle" class="tbl-badge">90D PURGE</text>
+    <rect x="895" y="986" width="24" height="16" rx="3" fill="#FEF3C7" stroke="#F59E0B" stroke-width="0.9"/>
+    <text x="907.0" y="997.5" text-anchor="middle" class="key-tag" fill="#92400E">PK</text>
+    <rect x="923" y="986" width="30" height="16" rx="3" fill="#F3E8FF" stroke="#A855F7" stroke-width="0.9"/>
+    <text x="938.0" y="997.5" text-anchor="middle" class="key-tag" fill="#6B21A8">UK*</text>
+    <circle cx="971" cy="994.0" r="3.2" fill="#334155"/>
+    <text x="983" y="998" class="col-name-pk">id</text>
+    <text x="1413" y="998" text-anchor="end" class="col-type">bigint identity</text>
+    <rect x="886" y="1005" width="538" height="22" fill="#FAFAFA"/>
+    <line x1="886" y1="1005" x2="1424" y2="1005" stroke="#EFEFEF" stroke-width="1"/>
+    <rect x="895" y="1008" width="24" height="16" rx="3" fill="#EDE9FE" stroke="#8B5CF6" stroke-width="0.9"/>
+    <text x="907.0" y="1019.5" text-anchor="middle" class="key-tag" fill="#5B21B6">FK</text>
+    <rect x="923" y="1008" width="30" height="16" rx="3" fill="#F3E8FF" stroke="#A855F7" stroke-width="0.9"/>
+    <text x="938.0" y="1019.5" text-anchor="middle" class="key-tag" fill="#6B21A8">UK*</text>
+    <circle cx="971" cy="1016.0" r="3.2" fill="#334155"/>
+    <text x="983" y="1020" class="col-name">company_id</text>
+    <text x="1413" y="1020" text-anchor="end" class="col-type">bigint</text>
+    <line x1="886" y1="1027" x2="1424" y2="1027" stroke="#EFEFEF" stroke-width="1"/>
+    <circle cx="971" cy="1038.0" r="3.2" fill="#334155"/>
+    <text x="983" y="1042" class="col-name">full_name</text>
+    <text x="1413" y="1042" text-anchor="end" class="col-type">text (2..60)</text>
+    <rect x="886" y="1049" width="538" height="22" fill="#FAFAFA"/>
+    <line x1="886" y1="1049" x2="1424" y2="1049" stroke="#EFEFEF" stroke-width="1"/>
+    <rect x="895" y="1052" width="30" height="16" rx="3" fill="#E0F2FE" stroke="#38BDF8" stroke-width="0.9"/>
+    <text x="910.0" y="1063.5" text-anchor="middle" class="key-tag" fill="#0369A1">pUK</text>
+    <circle cx="971" cy="1060.0" r="3.2" fill="#334155"/>
+    <text x="983" y="1064" class="col-name">phone</text>
+    <text x="1413" y="1064" text-anchor="end" class="col-type">text (E.164)</text>
+    <line x1="886" y1="1071" x2="1424" y2="1071" stroke="#EFEFEF" stroke-width="1"/>
+    <circle cx="971" cy="1082.0" r="3.2" fill="#FFFFFF" stroke="#94A3B8" stroke-width="1.3"/>
+    <text x="983" y="1086" class="col-name">archived_at</text>
+    <text x="1413" y="1086" text-anchor="end" class="col-type">timestamptz  NULL</text>
+    <rect x="886" y="1093" width="538" height="22" fill="#FAFAFA"/>
+    <line x1="886" y1="1093" x2="1424" y2="1093" stroke="#EFEFEF" stroke-width="1"/>
+    <rect x="895" y="1096" width="24" height="16" rx="3" fill="#EDE9FE" stroke="#8B5CF6" stroke-width="0.9"/>
+    <text x="907.0" y="1107.5" text-anchor="middle" class="key-tag" fill="#5B21B6">FK</text>
+    <circle cx="971" cy="1104.0" r="3.2" fill="#FFFFFF" stroke="#94A3B8" stroke-width="1.3"/>
+    <text x="983" y="1108" class="col-name">archived_by</text>
+    <text x="1413" y="1108" text-anchor="end" class="col-type">bigint  NULL</text>
+    <line x1="886" y1="1115" x2="1424" y2="1115" stroke="#EFEFEF" stroke-width="1"/>
+    <circle cx="971" cy="1126.0" r="3.2" fill="#334155"/>
+    <text x="983" y="1130" class="col-name">version</text>
+    <text x="1413" y="1130" text-anchor="end" class="col-type">integer &gt;= 1</text>
+    <rect x="886" y="1137" width="538" height="22" fill="#FAFAFA"/>
+    <line x1="886" y1="1137" x2="1424" y2="1137" stroke="#EFEFEF" stroke-width="1"/>
+    <circle cx="971" cy="1148.0" r="3.2" fill="#334155"/>
+    <text x="983" y="1152" class="col-name">created_at</text>
+    <text x="1413" y="1152" text-anchor="end" class="col-type">timestamptz</text>
+    <line x1="886" y1="1159" x2="1424" y2="1159" stroke="#EFEFEF" stroke-width="1"/>
+    <circle cx="971" cy="1170.0" r="3.2" fill="#334155"/>
+    <text x="983" y="1174" class="col-name">updated_at</text>
+    <text x="1413" y="1174" text-anchor="end" class="col-type">timestamptz</text>
+  </g>
+  <g id="tbl-shipments">
+    <rect x="885" y="1305" width="540" height="488" rx="10" fill="#FFFFFF" stroke="#E8C5B5" stroke-width="1.8" filter="url(#shadow)"/>
+    <path d="M 895 1305 H 1415 Q 1425 1305 1425 1315 V 1343 H 885 V 1315 Q 885 1305 895 1305 Z" fill="#7C2D12"/>
+    <text x="899" y="1329" class="tbl-title">shipments</text>
+    <rect x="1371" y="1314" width="42" height="20" rx="4" fill="rgba(255,255,255,0.2)"/>
+    <text x="1392.0" y="1328" text-anchor="middle" class="tbl-task">T012</text>
+    <rect x="1289.0" y="1314" width="74.0" height="20" rx="4" fill="rgba(255,255,255,0.16)"/>
+    <text x="1326.0" y="1328" text-anchor="middle" class="tbl-badge">SEQ S-101+</text>
+    <rect x="895" y="1346" width="24" height="16" rx="3" fill="#FEF3C7" stroke="#F59E0B" stroke-width="0.9"/>
+    <text x="907.0" y="1357.5" text-anchor="middle" class="key-tag" fill="#92400E">PK</text>
+    <circle cx="971" cy="1354.0" r="3.2" fill="#334155"/>
+    <text x="983" y="1358" class="col-name-pk">id</text>
+    <text x="1413" y="1358" text-anchor="end" class="col-type">bigint identity</text>
+    <rect x="886" y="1365" width="538" height="22" fill="#FAFAFA"/>
+    <line x1="886" y1="1365" x2="1424" y2="1365" stroke="#EFEFEF" stroke-width="1"/>
+    <rect x="895" y="1368" width="24" height="16" rx="3" fill="#DBEAFE" stroke="#60A5FA" stroke-width="0.9"/>
+    <text x="907.0" y="1379.5" text-anchor="middle" class="key-tag" fill="#1E40AF">UK</text>
+    <circle cx="971" cy="1376.0" r="3.2" fill="#334155"/>
+    <text x="983" y="1380" class="col-name">code</text>
+    <text x="1413" y="1380" text-anchor="end" class="col-type">text (S-101+)</text>
+    <line x1="886" y1="1387" x2="1424" y2="1387" stroke="#EFEFEF" stroke-width="1"/>
+    <circle cx="971" cy="1398.0" r="3.2" fill="#334155"/>
+    <text x="983" y="1402" class="col-name">status</text>
+    <text x="1413" y="1402" text-anchor="end" class="col-type">text (5 states)</text>
+    <rect x="886" y="1409" width="538" height="22" fill="#FAFAFA"/>
+    <line x1="886" y1="1409" x2="1424" y2="1409" stroke="#EFEFEF" stroke-width="1"/>
+    <rect x="895" y="1412" width="24" height="16" rx="3" fill="#EDE9FE" stroke="#8B5CF6" stroke-width="0.9"/>
+    <text x="907.0" y="1423.5" text-anchor="middle" class="key-tag" fill="#5B21B6">FK</text>
+    <circle cx="971" cy="1420.0" r="3.2" fill="#FFFFFF" stroke="#94A3B8" stroke-width="1.3"/>
+    <text x="983" y="1424" class="col-name">company_id</text>
+    <text x="1413" y="1424" text-anchor="end" class="col-type">bigint  NULL</text>
+    <line x1="886" y1="1431" x2="1424" y2="1431" stroke="#EFEFEF" stroke-width="1"/>
+    <rect x="895" y="1434" width="24" height="16" rx="3" fill="#EDE9FE" stroke="#8B5CF6" stroke-width="0.9"/>
+    <text x="907.0" y="1445.5" text-anchor="middle" class="key-tag" fill="#5B21B6">FK</text>
+    <rect x="923" y="1434" width="30" height="16" rx="3" fill="#E0F2FE" stroke="#38BDF8" stroke-width="0.9"/>
+    <text x="938.0" y="1445.5" text-anchor="middle" class="key-tag" fill="#0369A1">pUK</text>
+    <circle cx="971" cy="1442.0" r="3.2" fill="#FFFFFF" stroke="#94A3B8" stroke-width="1.3"/>
+    <text x="983" y="1446" class="col-name">truck_id</text>
+    <text x="1413" y="1446" text-anchor="end" class="col-type">bigint  NULL</text>
+    <rect x="886" y="1453" width="538" height="22" fill="#FAFAFA"/>
+    <line x1="886" y1="1453" x2="1424" y2="1453" stroke="#EFEFEF" stroke-width="1"/>
+    <rect x="895" y="1456" width="24" height="16" rx="3" fill="#EDE9FE" stroke="#8B5CF6" stroke-width="0.9"/>
+    <text x="907.0" y="1467.5" text-anchor="middle" class="key-tag" fill="#5B21B6">FK</text>
+    <rect x="923" y="1456" width="30" height="16" rx="3" fill="#E0F2FE" stroke="#38BDF8" stroke-width="0.9"/>
+    <text x="938.0" y="1467.5" text-anchor="middle" class="key-tag" fill="#0369A1">pUK</text>
+    <circle cx="971" cy="1464.0" r="3.2" fill="#FFFFFF" stroke="#94A3B8" stroke-width="1.3"/>
+    <text x="983" y="1468" class="col-name">driver_id</text>
+    <text x="1413" y="1468" text-anchor="end" class="col-type">bigint  NULL</text>
+    <line x1="886" y1="1475" x2="1424" y2="1475" stroke="#EFEFEF" stroke-width="1"/>
+    <circle cx="971" cy="1486.0" r="3.2" fill="#FFFFFF" stroke="#94A3B8" stroke-width="1.3"/>
+    <text x="983" y="1490" class="col-name">origin</text>
+    <text x="1413" y="1490" text-anchor="end" class="col-type">text (2..100)  NULL</text>
+    <rect x="886" y="1497" width="538" height="22" fill="#FAFAFA"/>
+    <line x1="886" y1="1497" x2="1424" y2="1497" stroke="#EFEFEF" stroke-width="1"/>
+    <circle cx="971" cy="1508.0" r="3.2" fill="#FFFFFF" stroke="#94A3B8" stroke-width="1.3"/>
+    <text x="983" y="1512" class="col-name">destination</text>
+    <text x="1413" y="1512" text-anchor="end" class="col-type">text (2..100)  NULL</text>
+    <line x1="886" y1="1519" x2="1424" y2="1519" stroke="#EFEFEF" stroke-width="1"/>
+    <circle cx="971" cy="1530.0" r="3.2" fill="#FFFFFF" stroke="#94A3B8" stroke-width="1.3"/>
+    <text x="983" y="1534" class="col-name">temp_min_c</text>
+    <text x="1413" y="1534" text-anchor="end" class="col-type">numeric (-40..40, .1)  NULL</text>
+    <rect x="886" y="1541" width="538" height="22" fill="#FAFAFA"/>
+    <line x1="886" y1="1541" x2="1424" y2="1541" stroke="#EFEFEF" stroke-width="1"/>
+    <circle cx="971" cy="1552.0" r="3.2" fill="#FFFFFF" stroke="#94A3B8" stroke-width="1.3"/>
+    <text x="983" y="1556" class="col-name">temp_max_c</text>
+    <text x="1413" y="1556" text-anchor="end" class="col-type">numeric (-40..40, .1)  NULL</text>
+    <line x1="886" y1="1563" x2="1424" y2="1563" stroke="#EFEFEF" stroke-width="1"/>
+    <circle cx="971" cy="1574.0" r="3.2" fill="#FFFFFF" stroke="#94A3B8" stroke-width="1.3"/>
+    <text x="983" y="1578" class="col-name">planned_start</text>
+    <text x="1413" y="1578" text-anchor="end" class="col-type">timestamptz  NULL</text>
+    <rect x="886" y="1585" width="538" height="22" fill="#FAFAFA"/>
+    <line x1="886" y1="1585" x2="1424" y2="1585" stroke="#EFEFEF" stroke-width="1"/>
+    <circle cx="971" cy="1596.0" r="3.2" fill="#FFFFFF" stroke="#94A3B8" stroke-width="1.3"/>
+    <text x="983" y="1600" class="col-name">planned_end</text>
+    <text x="1413" y="1600" text-anchor="end" class="col-type">timestamptz  NULL</text>
+    <line x1="886" y1="1607" x2="1424" y2="1607" stroke="#EFEFEF" stroke-width="1"/>
+    <circle cx="971" cy="1618.0" r="3.2" fill="#FFFFFF" stroke="#94A3B8" stroke-width="1.3"/>
+    <text x="983" y="1622" class="col-name">actual_start</text>
+    <text x="1413" y="1622" text-anchor="end" class="col-type">timestamptz  NULL</text>
+    <rect x="886" y="1629" width="538" height="22" fill="#FAFAFA"/>
+    <line x1="886" y1="1629" x2="1424" y2="1629" stroke="#EFEFEF" stroke-width="1"/>
+    <circle cx="971" cy="1640.0" r="3.2" fill="#FFFFFF" stroke="#94A3B8" stroke-width="1.3"/>
+    <text x="983" y="1644" class="col-name">actual_end</text>
+    <text x="1413" y="1644" text-anchor="end" class="col-type">timestamptz  NULL</text>
+    <line x1="886" y1="1651" x2="1424" y2="1651" stroke="#EFEFEF" stroke-width="1"/>
+    <circle cx="971" cy="1662.0" r="3.2" fill="#FFFFFF" stroke="#94A3B8" stroke-width="1.3"/>
+    <text x="983" y="1666" class="col-name">cancel_reason</text>
+    <text x="1413" y="1666" text-anchor="end" class="col-type">text (2..200)  NULL</text>
+    <rect x="886" y="1673" width="538" height="22" fill="#FAFAFA"/>
+    <line x1="886" y1="1673" x2="1424" y2="1673" stroke="#EFEFEF" stroke-width="1"/>
+    <rect x="895" y="1676" width="24" height="16" rx="3" fill="#EDE9FE" stroke="#8B5CF6" stroke-width="0.9"/>
+    <text x="907.0" y="1687.5" text-anchor="middle" class="key-tag" fill="#5B21B6">FK</text>
+    <circle cx="971" cy="1684.0" r="3.2" fill="#FFFFFF" stroke="#94A3B8" stroke-width="1.3"/>
+    <text x="983" y="1688" class="col-name">cancelled_by</text>
+    <text x="1413" y="1688" text-anchor="end" class="col-type">bigint  NULL</text>
+    <line x1="886" y1="1695" x2="1424" y2="1695" stroke="#EFEFEF" stroke-width="1"/>
+    <circle cx="971" cy="1706.0" r="3.2" fill="#FFFFFF" stroke="#94A3B8" stroke-width="1.3"/>
+    <text x="983" y="1710" class="col-name">cancelled_at</text>
+    <text x="1413" y="1710" text-anchor="end" class="col-type">timestamptz  NULL</text>
+    <rect x="886" y="1717" width="538" height="22" fill="#FAFAFA"/>
+    <line x1="886" y1="1717" x2="1424" y2="1717" stroke="#EFEFEF" stroke-width="1"/>
+    <circle cx="971" cy="1728.0" r="3.2" fill="#334155"/>
+    <text x="983" y="1732" class="col-name">version</text>
+    <text x="1413" y="1732" text-anchor="end" class="col-type">integer &gt;= 1</text>
+    <line x1="886" y1="1739" x2="1424" y2="1739" stroke="#EFEFEF" stroke-width="1"/>
+    <circle cx="971" cy="1750.0" r="3.2" fill="#334155"/>
+    <text x="983" y="1754" class="col-name">created_at</text>
+    <text x="1413" y="1754" text-anchor="end" class="col-type">timestamptz</text>
+    <rect x="886" y="1761" width="538" height="22" fill="#FAFAFA"/>
+    <line x1="886" y1="1761" x2="1424" y2="1761" stroke="#EFEFEF" stroke-width="1"/>
+    <circle cx="971" cy="1772.0" r="3.2" fill="#334155"/>
+    <text x="983" y="1776" class="col-name">updated_at</text>
+    <text x="1413" y="1776" text-anchor="end" class="col-type">timestamptz</text>
+  </g>
+  <g id="tbl-stored_files">
+    <rect x="1615" y="200" width="540" height="180" rx="10" fill="#FFFFFF" stroke="#B3D9C6" stroke-width="1.8" filter="url(#shadow)"/>
+    <path d="M 1625 200 H 2145 Q 2155 200 2155 210 V 238 H 1615 V 210 Q 1615 200 1625 200 Z" fill="#0F5132"/>
+    <text x="1629" y="224" class="tbl-title">stored_files</text>
+    <rect x="2101" y="209" width="42" height="20" rx="4" fill="rgba(255,255,255,0.2)"/>
+    <text x="2122.0" y="223" text-anchor="middle" class="tbl-task">T004</text>
+    <rect x="2031.4" y="209" width="61.6" height="20" rx="4" fill="rgba(255,255,255,0.16)"/>
+    <text x="2062.2" y="223" text-anchor="middle" class="tbl-badge">PDF META</text>
+    <rect x="1625" y="241" width="24" height="16" rx="3" fill="#FEF3C7" stroke="#F59E0B" stroke-width="0.9"/>
+    <text x="1637.0" y="252.5" text-anchor="middle" class="key-tag" fill="#92400E">PK</text>
+    <circle cx="1701" cy="249.0" r="3.2" fill="#334155"/>
+    <text x="1713" y="253" class="col-name-pk">id</text>
+    <text x="2143" y="253" text-anchor="end" class="col-type">uuid</text>
+    <rect x="1616" y="260" width="538" height="22" fill="#FAFAFA"/>
+    <line x1="1616" y1="260" x2="2154" y2="260" stroke="#EFEFEF" stroke-width="1"/>
+    <circle cx="1701" cy="271.0" r="3.2" fill="#334155"/>
+    <text x="1713" y="275" class="col-name">original_name</text>
+    <text x="2143" y="275" text-anchor="end" class="col-type">text (1..255)</text>
+    <line x1="1616" y1="282" x2="2154" y2="282" stroke="#EFEFEF" stroke-width="1"/>
+    <circle cx="1701" cy="293.0" r="3.2" fill="#334155"/>
+    <text x="1713" y="297" class="col-name">content_type</text>
+    <text x="2143" y="297" text-anchor="end" class="col-type">text (&#x27;application/pdf&#x27;)</text>
+    <rect x="1616" y="304" width="538" height="22" fill="#FAFAFA"/>
+    <line x1="1616" y1="304" x2="2154" y2="304" stroke="#EFEFEF" stroke-width="1"/>
+    <circle cx="1701" cy="315.0" r="3.2" fill="#334155"/>
+    <text x="1713" y="319" class="col-name">size_bytes</text>
+    <text x="2143" y="319" text-anchor="end" class="col-type">integer (1..10MB)</text>
+    <line x1="1616" y1="326" x2="2154" y2="326" stroke="#EFEFEF" stroke-width="1"/>
+    <rect x="1625" y="329" width="24" height="16" rx="3" fill="#EDE9FE" stroke="#8B5CF6" stroke-width="0.9"/>
+    <text x="1637.0" y="340.5" text-anchor="middle" class="key-tag" fill="#5B21B6">FK</text>
+    <circle cx="1701" cy="337.0" r="3.2" fill="#334155"/>
+    <text x="1713" y="341" class="col-name">uploaded_by</text>
+    <text x="2143" y="341" text-anchor="end" class="col-type">bigint</text>
+    <rect x="1616" y="348" width="538" height="22" fill="#FAFAFA"/>
+    <line x1="1616" y1="348" x2="2154" y2="348" stroke="#EFEFEF" stroke-width="1"/>
+    <circle cx="1701" cy="359.0" r="3.2" fill="#334155"/>
+    <text x="1713" y="363" class="col-name">uploaded_at</text>
+    <text x="2143" y="363" text-anchor="end" class="col-type">timestamptz</text>
+  </g>
+  <g id="tbl-contracts">
+    <rect x="1615" y="460" width="540" height="290" rx="10" fill="#FFFFFF" stroke="#B3D9C6" stroke-width="1.8" filter="url(#shadow)"/>
+    <path d="M 1625 460 H 2145 Q 2155 460 2155 470 V 498 H 1615 V 470 Q 1615 460 1625 460 Z" fill="#0F5132"/>
+    <text x="1629" y="484" class="tbl-title">contracts</text>
+    <rect x="2101" y="469" width="42" height="20" rx="4" fill="rgba(255,255,255,0.2)"/>
+    <text x="2122.0" y="483" text-anchor="middle" class="tbl-task">T004</text>
+    <rect x="1625" y="501" width="24" height="16" rx="3" fill="#FEF3C7" stroke="#F59E0B" stroke-width="0.9"/>
+    <text x="1637.0" y="512.5" text-anchor="middle" class="key-tag" fill="#92400E">PK</text>
+    <circle cx="1701" cy="509.0" r="3.2" fill="#334155"/>
+    <text x="1713" y="513" class="col-name-pk">id</text>
+    <text x="2143" y="513" text-anchor="end" class="col-type">bigint identity</text>
+    <rect x="1616" y="520" width="538" height="22" fill="#FAFAFA"/>
+    <line x1="1616" y1="520" x2="2154" y2="520" stroke="#EFEFEF" stroke-width="1"/>
+    <rect x="1625" y="523" width="24" height="16" rx="3" fill="#EDE9FE" stroke="#8B5CF6" stroke-width="0.9"/>
+    <text x="1637.0" y="534.5" text-anchor="middle" class="key-tag" fill="#5B21B6">FK</text>
+    <rect x="1653" y="523" width="24" height="16" rx="3" fill="#DBEAFE" stroke="#60A5FA" stroke-width="0.9"/>
+    <text x="1665.0" y="534.5" text-anchor="middle" class="key-tag" fill="#1E40AF">UK</text>
+    <circle cx="1701" cy="531.0" r="3.2" fill="#334155"/>
+    <text x="1713" y="535" class="col-name">company_id</text>
+    <text x="2143" y="535" text-anchor="end" class="col-type">bigint</text>
+    <line x1="1616" y1="542" x2="2154" y2="542" stroke="#EFEFEF" stroke-width="1"/>
+    <rect x="1625" y="545" width="24" height="16" rx="3" fill="#DBEAFE" stroke="#60A5FA" stroke-width="0.9"/>
+    <text x="1637.0" y="556.5" text-anchor="middle" class="key-tag" fill="#1E40AF">UK</text>
+    <circle cx="1701" cy="553.0" r="3.2" fill="#334155"/>
+    <text x="1713" y="557" class="col-name">number</text>
+    <text x="2143" y="557" text-anchor="end" class="col-type">text (1..100)</text>
+    <rect x="1616" y="564" width="538" height="22" fill="#FAFAFA"/>
+    <line x1="1616" y1="564" x2="2154" y2="564" stroke="#EFEFEF" stroke-width="1"/>
+    <circle cx="1701" cy="575.0" r="3.2" fill="#334155"/>
+    <text x="1713" y="579" class="col-name">contractor_name</text>
+    <text x="2143" y="579" text-anchor="end" class="col-type">text (1..100)</text>
+    <line x1="1616" y1="586" x2="2154" y2="586" stroke="#EFEFEF" stroke-width="1"/>
+    <circle cx="1701" cy="597.0" r="3.2" fill="#334155"/>
+    <text x="1713" y="601" class="col-name">signed_on</text>
+    <text x="2143" y="601" text-anchor="end" class="col-type">date</text>
+    <rect x="1616" y="608" width="538" height="22" fill="#FAFAFA"/>
+    <line x1="1616" y1="608" x2="2154" y2="608" stroke="#EFEFEF" stroke-width="1"/>
+    <circle cx="1701" cy="619.0" r="3.2" fill="#334155"/>
+    <text x="1713" y="623" class="col-name">starts_on</text>
+    <text x="2143" y="623" text-anchor="end" class="col-type">date</text>
+    <line x1="1616" y1="630" x2="2154" y2="630" stroke="#EFEFEF" stroke-width="1"/>
+    <circle cx="1701" cy="641.0" r="3.2" fill="#FFFFFF" stroke="#94A3B8" stroke-width="1.3"/>
+    <text x="1713" y="645" class="col-name">ends_on</text>
+    <text x="2143" y="645" text-anchor="end" class="col-type">date  NULL</text>
+    <rect x="1616" y="652" width="538" height="22" fill="#FAFAFA"/>
+    <line x1="1616" y1="652" x2="2154" y2="652" stroke="#EFEFEF" stroke-width="1"/>
+    <rect x="1625" y="655" width="24" height="16" rx="3" fill="#EDE9FE" stroke="#8B5CF6" stroke-width="0.9"/>
+    <text x="1637.0" y="666.5" text-anchor="middle" class="key-tag" fill="#5B21B6">FK</text>
+    <rect x="1653" y="655" width="24" height="16" rx="3" fill="#DBEAFE" stroke="#60A5FA" stroke-width="0.9"/>
+    <text x="1665.0" y="666.5" text-anchor="middle" class="key-tag" fill="#1E40AF">UK</text>
+    <circle cx="1701" cy="663.0" r="3.2" fill="#334155"/>
+    <text x="1713" y="667" class="col-name">pdf_file_id</text>
+    <text x="2143" y="667" text-anchor="end" class="col-type">uuid</text>
+    <line x1="1616" y1="674" x2="2154" y2="674" stroke="#EFEFEF" stroke-width="1"/>
+    <circle cx="1701" cy="685.0" r="3.2" fill="#334155"/>
+    <text x="1713" y="689" class="col-name">version</text>
+    <text x="2143" y="689" text-anchor="end" class="col-type">integer &gt;= 1</text>
+    <rect x="1616" y="696" width="538" height="22" fill="#FAFAFA"/>
+    <line x1="1616" y1="696" x2="2154" y2="696" stroke="#EFEFEF" stroke-width="1"/>
+    <circle cx="1701" cy="707.0" r="3.2" fill="#334155"/>
+    <text x="1713" y="711" class="col-name">created_at</text>
+    <text x="2143" y="711" text-anchor="end" class="col-type">timestamptz</text>
+    <line x1="1616" y1="718" x2="2154" y2="718" stroke="#EFEFEF" stroke-width="1"/>
+    <circle cx="1701" cy="729.0" r="3.2" fill="#334155"/>
+    <text x="1713" y="733" class="col-name">updated_at</text>
+    <text x="2143" y="733" text-anchor="end" class="col-type">timestamptz</text>
+  </g>
+  <g id="tbl-device_installations">
+    <rect x="1615" y="865" width="540" height="356" rx="10" fill="#FFFFFF" stroke="#CFC0E8" stroke-width="1.8" filter="url(#shadow)"/>
+    <path d="M 1625 865 H 2145 Q 2155 865 2155 875 V 903 H 1615 V 875 Q 1615 865 1625 865 Z" fill="#4C1D95"/>
+    <text x="1629" y="889" class="tbl-title">device_installations</text>
+    <rect x="2101" y="874" width="42" height="20" rx="4" fill="rgba(255,255,255,0.2)"/>
+    <text x="2122.0" y="888" text-anchor="middle" class="tbl-task">T007</text>
+    <rect x="1625" y="906" width="24" height="16" rx="3" fill="#FEF3C7" stroke="#F59E0B" stroke-width="0.9"/>
+    <text x="1637.0" y="917.5" text-anchor="middle" class="key-tag" fill="#92400E">PK</text>
+    <rect x="1653" y="906" width="30" height="16" rx="3" fill="#F3E8FF" stroke="#A855F7" stroke-width="0.9"/>
+    <text x="1668.0" y="917.5" text-anchor="middle" class="key-tag" fill="#6B21A8">UK*</text>
+    <circle cx="1701" cy="914.0" r="3.2" fill="#334155"/>
+    <text x="1713" y="918" class="col-name-pk">id</text>
+    <text x="2143" y="918" text-anchor="end" class="col-type">bigint identity</text>
+    <rect x="1616" y="925" width="538" height="22" fill="#FAFAFA"/>
+    <line x1="1616" y1="925" x2="2154" y2="925" stroke="#EFEFEF" stroke-width="1"/>
+    <rect x="1625" y="928" width="24" height="16" rx="3" fill="#EDE9FE" stroke="#8B5CF6" stroke-width="0.9"/>
+    <text x="1637.0" y="939.5" text-anchor="middle" class="key-tag" fill="#5B21B6">FK</text>
+    <rect x="1653" y="928" width="30" height="16" rx="3" fill="#F3E8FF" stroke="#A855F7" stroke-width="0.9"/>
+    <text x="1668.0" y="939.5" text-anchor="middle" class="key-tag" fill="#6B21A8">UK*</text>
+    <circle cx="1701" cy="936.0" r="3.2" fill="#334155"/>
+    <text x="1713" y="940" class="col-name">company_id</text>
+    <text x="2143" y="940" text-anchor="end" class="col-type">bigint</text>
+    <line x1="1616" y1="947" x2="2154" y2="947" stroke="#EFEFEF" stroke-width="1"/>
+    <rect x="1625" y="950" width="24" height="16" rx="3" fill="#EDE9FE" stroke="#8B5CF6" stroke-width="0.9"/>
+    <text x="1637.0" y="961.5" text-anchor="middle" class="key-tag" fill="#5B21B6">FK</text>
+    <rect x="1653" y="950" width="30" height="16" rx="3" fill="#E0F2FE" stroke="#38BDF8" stroke-width="0.9"/>
+    <text x="1668.0" y="961.5" text-anchor="middle" class="key-tag" fill="#0369A1">pUK</text>
+    <circle cx="1701" cy="958.0" r="3.2" fill="#334155"/>
+    <text x="1713" y="962" class="col-name">truck_id</text>
+    <text x="2143" y="962" text-anchor="end" class="col-type">bigint</text>
+    <rect x="1616" y="969" width="538" height="22" fill="#FAFAFA"/>
+    <line x1="1616" y1="969" x2="2154" y2="969" stroke="#EFEFEF" stroke-width="1"/>
+    <rect x="1625" y="972" width="24" height="16" rx="3" fill="#EDE9FE" stroke="#8B5CF6" stroke-width="0.9"/>
+    <text x="1637.0" y="983.5" text-anchor="middle" class="key-tag" fill="#5B21B6">FK</text>
+    <rect x="1653" y="972" width="30" height="16" rx="3" fill="#E0F2FE" stroke="#38BDF8" stroke-width="0.9"/>
+    <text x="1668.0" y="983.5" text-anchor="middle" class="key-tag" fill="#0369A1">pUK</text>
+    <circle cx="1701" cy="980.0" r="3.2" fill="#334155"/>
+    <text x="1713" y="984" class="col-name">device_id</text>
+    <text x="2143" y="984" text-anchor="end" class="col-type">bigint</text>
+    <line x1="1616" y1="991" x2="2154" y2="991" stroke="#EFEFEF" stroke-width="1"/>
+    <circle cx="1701" cy="1002.0" r="3.2" fill="#334155"/>
+    <text x="1713" y="1006" class="col-name">installer_name</text>
+    <text x="2143" y="1006" text-anchor="end" class="col-type">text (1..100)</text>
+    <rect x="1616" y="1013" width="538" height="22" fill="#FAFAFA"/>
+    <line x1="1616" y1="1013" x2="2154" y2="1013" stroke="#EFEFEF" stroke-width="1"/>
+    <circle cx="1701" cy="1024.0" r="3.2" fill="#334155"/>
+    <text x="1713" y="1028" class="col-name">installer_phone</text>
+    <text x="2143" y="1028" text-anchor="end" class="col-type">text (E.164)</text>
+    <line x1="1616" y1="1035" x2="2154" y2="1035" stroke="#EFEFEF" stroke-width="1"/>
+    <circle cx="1701" cy="1046.0" r="3.2" fill="#334155"/>
+    <text x="1713" y="1050" class="col-name">installed_on</text>
+    <text x="2143" y="1050" text-anchor="end" class="col-type">date</text>
+    <rect x="1616" y="1057" width="538" height="22" fill="#FAFAFA"/>
+    <line x1="1616" y1="1057" x2="2154" y2="1057" stroke="#EFEFEF" stroke-width="1"/>
+    <circle cx="1701" cy="1068.0" r="3.2" fill="#FFFFFF" stroke="#94A3B8" stroke-width="1.3"/>
+    <text x="1713" y="1072" class="col-name">end_reason</text>
+    <text x="2143" y="1072" text-anchor="end" class="col-type">text (&#x27;removed&#x27;|&#x27;fault&#x27;)  NULL</text>
+    <line x1="1616" y1="1079" x2="2154" y2="1079" stroke="#EFEFEF" stroke-width="1"/>
+    <circle cx="1701" cy="1090.0" r="3.2" fill="#FFFFFF" stroke="#94A3B8" stroke-width="1.3"/>
+    <text x="1713" y="1094" class="col-name">removed_on</text>
+    <text x="2143" y="1094" text-anchor="end" class="col-type">date  NULL</text>
+    <rect x="1616" y="1101" width="538" height="22" fill="#FAFAFA"/>
+    <line x1="1616" y1="1101" x2="2154" y2="1101" stroke="#EFEFEF" stroke-width="1"/>
+    <circle cx="1701" cy="1112.0" r="3.2" fill="#FFFFFF" stroke="#94A3B8" stroke-width="1.3"/>
+    <text x="1713" y="1116" class="col-name">removed_by_name</text>
+    <text x="2143" y="1116" text-anchor="end" class="col-type">text (1..100)  NULL</text>
+    <line x1="1616" y1="1123" x2="2154" y2="1123" stroke="#EFEFEF" stroke-width="1"/>
+    <circle cx="1701" cy="1134.0" r="3.2" fill="#FFFFFF" stroke="#94A3B8" stroke-width="1.3"/>
+    <text x="1713" y="1138" class="col-name">removed_by_phone</text>
+    <text x="2143" y="1138" text-anchor="end" class="col-type">text (E.164)  NULL</text>
+    <rect x="1616" y="1145" width="538" height="22" fill="#FAFAFA"/>
+    <line x1="1616" y1="1145" x2="2154" y2="1145" stroke="#EFEFEF" stroke-width="1"/>
+    <circle cx="1701" cy="1156.0" r="3.2" fill="#FFFFFF" stroke="#94A3B8" stroke-width="1.3"/>
+    <text x="1713" y="1160" class="col-name">removed_at</text>
+    <text x="2143" y="1160" text-anchor="end" class="col-type">timestamptz  NULL</text>
+    <line x1="1616" y1="1167" x2="2154" y2="1167" stroke="#EFEFEF" stroke-width="1"/>
+    <circle cx="1701" cy="1178.0" r="3.2" fill="#334155"/>
+    <text x="1713" y="1182" class="col-name">created_at</text>
+    <text x="2143" y="1182" text-anchor="end" class="col-type">timestamptz</text>
+    <rect x="1616" y="1189" width="538" height="22" fill="#FAFAFA"/>
+    <line x1="1616" y1="1189" x2="2154" y2="1189" stroke="#EFEFEF" stroke-width="1"/>
+    <circle cx="1701" cy="1200.0" r="3.2" fill="#334155"/>
+    <text x="1713" y="1204" class="col-name">updated_at</text>
+    <text x="2143" y="1204" text-anchor="end" class="col-type">timestamptz</text>
+  </g>
+  <g id="tbl-subscriptions">
+    <rect x="1615" y="1390" width="540" height="246" rx="10" fill="#FFFFFF" stroke="#CFC0E8" stroke-width="1.8" filter="url(#shadow)"/>
+    <path d="M 1625 1390 H 2145 Q 2155 1390 2155 1400 V 1428 H 1615 V 1400 Q 1615 1390 1625 1390 Z" fill="#4C1D95"/>
+    <text x="1629" y="1414" class="tbl-title">subscriptions</text>
+    <rect x="2101" y="1399" width="42" height="20" rx="4" fill="rgba(255,255,255,0.2)"/>
+    <text x="2122.0" y="1413" text-anchor="middle" class="tbl-task">T007</text>
+    <rect x="2031.4" y="1399" width="61.6" height="20" rx="4" fill="rgba(255,255,255,0.16)"/>
+    <text x="2062.2" y="1413" text-anchor="middle" class="tbl-badge">AUTO 1:1</text>
+    <rect x="1625" y="1431" width="24" height="16" rx="3" fill="#FEF3C7" stroke="#F59E0B" stroke-width="0.9"/>
+    <text x="1637.0" y="1442.5" text-anchor="middle" class="key-tag" fill="#92400E">PK</text>
+    <circle cx="1701" cy="1439.0" r="3.2" fill="#334155"/>
+    <text x="1713" y="1443" class="col-name-pk">id</text>
+    <text x="2143" y="1443" text-anchor="end" class="col-type">bigint identity</text>
+    <rect x="1616" y="1450" width="538" height="22" fill="#FAFAFA"/>
+    <line x1="1616" y1="1450" x2="2154" y2="1450" stroke="#EFEFEF" stroke-width="1"/>
+    <rect x="1625" y="1453" width="24" height="16" rx="3" fill="#EDE9FE" stroke="#8B5CF6" stroke-width="0.9"/>
+    <text x="1637.0" y="1464.5" text-anchor="middle" class="key-tag" fill="#5B21B6">FK</text>
+    <circle cx="1701" cy="1461.0" r="3.2" fill="#334155"/>
+    <text x="1713" y="1465" class="col-name">company_id</text>
+    <text x="2143" y="1465" text-anchor="end" class="col-type">bigint</text>
+    <line x1="1616" y1="1472" x2="2154" y2="1472" stroke="#EFEFEF" stroke-width="1"/>
+    <rect x="1625" y="1475" width="24" height="16" rx="3" fill="#EDE9FE" stroke="#8B5CF6" stroke-width="0.9"/>
+    <text x="1637.0" y="1486.5" text-anchor="middle" class="key-tag" fill="#5B21B6">FK</text>
+    <rect x="1653" y="1475" width="24" height="16" rx="3" fill="#DBEAFE" stroke="#60A5FA" stroke-width="0.9"/>
+    <text x="1665.0" y="1486.5" text-anchor="middle" class="key-tag" fill="#1E40AF">UK</text>
+    <circle cx="1701" cy="1483.0" r="3.2" fill="#334155"/>
+    <text x="1713" y="1487" class="col-name">installation_id</text>
+    <text x="2143" y="1487" text-anchor="end" class="col-type">bigint</text>
+    <rect x="1616" y="1494" width="538" height="22" fill="#FAFAFA"/>
+    <line x1="1616" y1="1494" x2="2154" y2="1494" stroke="#EFEFEF" stroke-width="1"/>
+    <circle cx="1701" cy="1505.0" r="3.2" fill="#334155"/>
+    <text x="1713" y="1509" class="col-name">starts_on</text>
+    <text x="2143" y="1509" text-anchor="end" class="col-type">date</text>
+    <line x1="1616" y1="1516" x2="2154" y2="1516" stroke="#EFEFEF" stroke-width="1"/>
+    <circle cx="1701" cy="1527.0" r="3.2" fill="#FFFFFF" stroke="#94A3B8" stroke-width="1.3"/>
+    <text x="1713" y="1531" class="col-name">ends_on</text>
+    <text x="2143" y="1531" text-anchor="end" class="col-type">date  NULL</text>
+    <rect x="1616" y="1538" width="538" height="22" fill="#FAFAFA"/>
+    <line x1="1616" y1="1538" x2="2154" y2="1538" stroke="#EFEFEF" stroke-width="1"/>
+    <circle cx="1701" cy="1549.0" r="3.2" fill="#FFFFFF" stroke="#94A3B8" stroke-width="1.3"/>
+    <text x="1713" y="1553" class="col-name">monthly_amount</text>
+    <text x="2143" y="1553" text-anchor="end" class="col-type">numeric(12,2)  NULL</text>
+    <line x1="1616" y1="1560" x2="2154" y2="1560" stroke="#EFEFEF" stroke-width="1"/>
+    <circle cx="1701" cy="1571.0" r="3.2" fill="#334155"/>
+    <text x="1713" y="1575" class="col-name">currency</text>
+    <text x="2143" y="1575" text-anchor="end" class="col-type">text (&#x27;EGP&#x27;)</text>
+    <rect x="1616" y="1582" width="538" height="22" fill="#FAFAFA"/>
+    <line x1="1616" y1="1582" x2="2154" y2="1582" stroke="#EFEFEF" stroke-width="1"/>
+    <circle cx="1701" cy="1593.0" r="3.2" fill="#334155"/>
+    <text x="1713" y="1597" class="col-name">created_at</text>
+    <text x="2143" y="1597" text-anchor="end" class="col-type">timestamptz</text>
+    <line x1="1616" y1="1604" x2="2154" y2="1604" stroke="#EFEFEF" stroke-width="1"/>
+    <circle cx="1701" cy="1615.0" r="3.2" fill="#334155"/>
+    <text x="1713" y="1619" class="col-name">updated_at</text>
+    <text x="2143" y="1619" text-anchor="end" class="col-type">timestamptz</text>
+  </g>
+  <g id="tbl-purchases">
+    <rect x="2345" y="200" width="540" height="334" rx="10" fill="#FFFFFF" stroke="#CFC0E8" stroke-width="1.8" filter="url(#shadow)"/>
+    <path d="M 2355 200 H 2875 Q 2885 200 2885 210 V 238 H 2345 V 210 Q 2345 200 2355 200 Z" fill="#4C1D95"/>
+    <text x="2359" y="224" class="tbl-title">purchases</text>
+    <rect x="2831" y="209" width="42" height="20" rx="4" fill="rgba(255,255,255,0.2)"/>
+    <text x="2852.0" y="223" text-anchor="middle" class="tbl-task">T006</text>
+    <rect x="2355" y="241" width="24" height="16" rx="3" fill="#FEF3C7" stroke="#F59E0B" stroke-width="0.9"/>
+    <text x="2367.0" y="252.5" text-anchor="middle" class="key-tag" fill="#92400E">PK</text>
+    <circle cx="2431" cy="249.0" r="3.2" fill="#334155"/>
+    <text x="2443" y="253" class="col-name-pk">id</text>
+    <text x="2873" y="253" text-anchor="end" class="col-type">bigint identity</text>
+    <rect x="2346" y="260" width="538" height="22" fill="#FAFAFA"/>
+    <line x1="2346" y1="260" x2="2884" y2="260" stroke="#EFEFEF" stroke-width="1"/>
+    <circle cx="2431" cy="271.0" r="3.2" fill="#334155"/>
+    <text x="2443" y="275" class="col-name">purchased_on</text>
+    <text x="2873" y="275" text-anchor="end" class="col-type">date</text>
+    <line x1="2346" y1="282" x2="2884" y2="282" stroke="#EFEFEF" stroke-width="1"/>
+    <circle cx="2431" cy="293.0" r="3.2" fill="#334155"/>
+    <text x="2443" y="297" class="col-name">model</text>
+    <text x="2873" y="297" text-anchor="end" class="col-type">text (1..100)</text>
+    <rect x="2346" y="304" width="538" height="22" fill="#FAFAFA"/>
+    <line x1="2346" y1="304" x2="2884" y2="304" stroke="#EFEFEF" stroke-width="1"/>
+    <circle cx="2431" cy="315.0" r="3.2" fill="#334155"/>
+    <text x="2443" y="319" class="col-name">quantity</text>
+    <text x="2873" y="319" text-anchor="end" class="col-type">integer &gt;= 1</text>
+    <line x1="2346" y1="326" x2="2884" y2="326" stroke="#EFEFEF" stroke-width="1"/>
+    <circle cx="2431" cy="337.0" r="3.2" fill="#334155"/>
+    <text x="2443" y="341" class="col-name">bought_by</text>
+    <text x="2873" y="341" text-anchor="end" class="col-type">text (1..100)</text>
+    <rect x="2346" y="348" width="538" height="22" fill="#FAFAFA"/>
+    <line x1="2346" y1="348" x2="2884" y2="348" stroke="#EFEFEF" stroke-width="1"/>
+    <circle cx="2431" cy="359.0" r="3.2" fill="#334155"/>
+    <text x="2443" y="363" class="col-name">received_by</text>
+    <text x="2873" y="363" text-anchor="end" class="col-type">text (1..100)</text>
+    <line x1="2346" y1="370" x2="2884" y2="370" stroke="#EFEFEF" stroke-width="1"/>
+    <circle cx="2431" cy="381.0" r="3.2" fill="#FFFFFF" stroke="#94A3B8" stroke-width="1.3"/>
+    <text x="2443" y="385" class="col-name">supplier</text>
+    <text x="2873" y="385" text-anchor="end" class="col-type">text (1..100)  NULL</text>
+    <rect x="2346" y="392" width="538" height="22" fill="#FAFAFA"/>
+    <line x1="2346" y1="392" x2="2884" y2="392" stroke="#EFEFEF" stroke-width="1"/>
+    <circle cx="2431" cy="403.0" r="3.2" fill="#FFFFFF" stroke="#94A3B8" stroke-width="1.3"/>
+    <text x="2443" y="407" class="col-name">total_cost</text>
+    <text x="2873" y="407" text-anchor="end" class="col-type">numeric(12,2) &gt;= 0  NULL</text>
+    <line x1="2346" y1="414" x2="2884" y2="414" stroke="#EFEFEF" stroke-width="1"/>
+    <circle cx="2431" cy="425.0" r="3.2" fill="#334155"/>
+    <text x="2443" y="429" class="col-name">currency</text>
+    <text x="2873" y="429" text-anchor="end" class="col-type">text (&#x27;EGP&#x27;)</text>
+    <rect x="2346" y="436" width="538" height="22" fill="#FAFAFA"/>
+    <line x1="2346" y1="436" x2="2884" y2="436" stroke="#EFEFEF" stroke-width="1"/>
+    <rect x="2355" y="439" width="24" height="16" rx="3" fill="#EDE9FE" stroke="#8B5CF6" stroke-width="0.9"/>
+    <text x="2367.0" y="450.5" text-anchor="middle" class="key-tag" fill="#5B21B6">FK</text>
+    <rect x="2383" y="439" width="24" height="16" rx="3" fill="#DBEAFE" stroke="#60A5FA" stroke-width="0.9"/>
+    <text x="2395.0" y="450.5" text-anchor="middle" class="key-tag" fill="#1E40AF">UK</text>
+    <circle cx="2431" cy="447.0" r="3.2" fill="#FFFFFF" stroke="#94A3B8" stroke-width="1.3"/>
+    <text x="2443" y="451" class="col-name">receipt_file_id</text>
+    <text x="2873" y="451" text-anchor="end" class="col-type">uuid  NULL</text>
+    <line x1="2346" y1="458" x2="2884" y2="458" stroke="#EFEFEF" stroke-width="1"/>
+    <circle cx="2431" cy="469.0" r="3.2" fill="#334155"/>
+    <text x="2443" y="473" class="col-name">version</text>
+    <text x="2873" y="473" text-anchor="end" class="col-type">integer &gt;= 1</text>
+    <rect x="2346" y="480" width="538" height="22" fill="#FAFAFA"/>
+    <line x1="2346" y1="480" x2="2884" y2="480" stroke="#EFEFEF" stroke-width="1"/>
+    <circle cx="2431" cy="491.0" r="3.2" fill="#334155"/>
+    <text x="2443" y="495" class="col-name">created_at</text>
+    <text x="2873" y="495" text-anchor="end" class="col-type">timestamptz</text>
+    <line x1="2346" y1="502" x2="2884" y2="502" stroke="#EFEFEF" stroke-width="1"/>
+    <circle cx="2431" cy="513.0" r="3.2" fill="#334155"/>
+    <text x="2443" y="517" class="col-name">updated_at</text>
+    <text x="2873" y="517" text-anchor="end" class="col-type">timestamptz</text>
+  </g>
+  <g id="tbl-devices">
+    <rect x="2345" y="595" width="540" height="312" rx="10" fill="#FFFFFF" stroke="#CFC0E8" stroke-width="1.8" filter="url(#shadow)"/>
+    <path d="M 2355 595 H 2875 Q 2885 595 2885 605 V 633 H 2345 V 605 Q 2345 595 2355 595 Z" fill="#4C1D95"/>
+    <text x="2359" y="619" class="tbl-title">devices</text>
+    <rect x="2831" y="604" width="42" height="20" rx="4" fill="rgba(255,255,255,0.2)"/>
+    <text x="2852.0" y="618" text-anchor="middle" class="tbl-task">T006</text>
+    <rect x="2355" y="636" width="24" height="16" rx="3" fill="#FEF3C7" stroke="#F59E0B" stroke-width="0.9"/>
+    <text x="2367.0" y="647.5" text-anchor="middle" class="key-tag" fill="#92400E">PK</text>
+    <circle cx="2431" cy="644.0" r="3.2" fill="#334155"/>
+    <text x="2443" y="648" class="col-name-pk">id</text>
+    <text x="2873" y="648" text-anchor="end" class="col-type">bigint identity</text>
+    <rect x="2346" y="655" width="538" height="22" fill="#FAFAFA"/>
+    <line x1="2346" y1="655" x2="2884" y2="655" stroke="#EFEFEF" stroke-width="1"/>
+    <rect x="2355" y="658" width="24" height="16" rx="3" fill="#DBEAFE" stroke="#60A5FA" stroke-width="0.9"/>
+    <text x="2367.0" y="669.5" text-anchor="middle" class="key-tag" fill="#1E40AF">UK</text>
+    <circle cx="2431" cy="666.0" r="3.2" fill="#334155"/>
+    <text x="2443" y="670" class="col-name">code</text>
+    <text x="2873" y="670" text-anchor="end" class="col-type">text (Device ID, 1..100)</text>
+    <line x1="2346" y1="677" x2="2884" y2="677" stroke="#EFEFEF" stroke-width="1"/>
+    <rect x="2355" y="680" width="24" height="16" rx="3" fill="#DBEAFE" stroke="#60A5FA" stroke-width="0.9"/>
+    <text x="2367.0" y="691.5" text-anchor="middle" class="key-tag" fill="#1E40AF">UK</text>
+    <circle cx="2431" cy="688.0" r="3.2" fill="#334155"/>
+    <text x="2443" y="692" class="col-name">serial_number</text>
+    <text x="2873" y="692" text-anchor="end" class="col-type">text (1..100)</text>
+    <rect x="2346" y="699" width="538" height="22" fill="#FAFAFA"/>
+    <line x1="2346" y1="699" x2="2884" y2="699" stroke="#EFEFEF" stroke-width="1"/>
+    <rect x="2355" y="702" width="24" height="16" rx="3" fill="#EDE9FE" stroke="#8B5CF6" stroke-width="0.9"/>
+    <text x="2367.0" y="713.5" text-anchor="middle" class="key-tag" fill="#5B21B6">FK</text>
+    <circle cx="2431" cy="710.0" r="3.2" fill="#334155"/>
+    <text x="2443" y="714" class="col-name">purchase_id</text>
+    <text x="2873" y="714" text-anchor="end" class="col-type">bigint</text>
+    <line x1="2346" y1="721" x2="2884" y2="721" stroke="#EFEFEF" stroke-width="1"/>
+    <circle cx="2431" cy="732.0" r="3.2" fill="#334155"/>
+    <text x="2443" y="736" class="col-name">status</text>
+    <text x="2873" y="736" text-anchor="end" class="col-type">text (4 states)</text>
+    <rect x="2346" y="743" width="538" height="22" fill="#FAFAFA"/>
+    <line x1="2346" y1="743" x2="2884" y2="743" stroke="#EFEFEF" stroke-width="1"/>
+    <circle cx="2431" cy="754.0" r="3.2" fill="#FFFFFF" stroke="#94A3B8" stroke-width="1.3"/>
+    <text x="2443" y="758" class="col-name">fault_on</text>
+    <text x="2873" y="758" text-anchor="end" class="col-type">date  NULL</text>
+    <line x1="2346" y1="765" x2="2884" y2="765" stroke="#EFEFEF" stroke-width="1"/>
+    <circle cx="2431" cy="776.0" r="3.2" fill="#FFFFFF" stroke="#94A3B8" stroke-width="1.3"/>
+    <text x="2443" y="780" class="col-name">fault_note</text>
+    <text x="2873" y="780" text-anchor="end" class="col-type">text (1..500)  NULL</text>
+    <rect x="2346" y="787" width="538" height="22" fill="#FAFAFA"/>
+    <line x1="2346" y1="787" x2="2884" y2="787" stroke="#EFEFEF" stroke-width="1"/>
+    <circle cx="2431" cy="798.0" r="3.2" fill="#FFFFFF" stroke="#94A3B8" stroke-width="1.3"/>
+    <text x="2443" y="802" class="col-name">archived_at</text>
+    <text x="2873" y="802" text-anchor="end" class="col-type">timestamptz  NULL</text>
+    <line x1="2346" y1="809" x2="2884" y2="809" stroke="#EFEFEF" stroke-width="1"/>
+    <rect x="2355" y="812" width="24" height="16" rx="3" fill="#EDE9FE" stroke="#8B5CF6" stroke-width="0.9"/>
+    <text x="2367.0" y="823.5" text-anchor="middle" class="key-tag" fill="#5B21B6">FK</text>
+    <circle cx="2431" cy="820.0" r="3.2" fill="#FFFFFF" stroke="#94A3B8" stroke-width="1.3"/>
+    <text x="2443" y="824" class="col-name">archived_by</text>
+    <text x="2873" y="824" text-anchor="end" class="col-type">bigint  NULL</text>
+    <rect x="2346" y="831" width="538" height="22" fill="#FAFAFA"/>
+    <line x1="2346" y1="831" x2="2884" y2="831" stroke="#EFEFEF" stroke-width="1"/>
+    <circle cx="2431" cy="842.0" r="3.2" fill="#334155"/>
+    <text x="2443" y="846" class="col-name">version</text>
+    <text x="2873" y="846" text-anchor="end" class="col-type">integer &gt;= 1</text>
+    <line x1="2346" y1="853" x2="2884" y2="853" stroke="#EFEFEF" stroke-width="1"/>
+    <circle cx="2431" cy="864.0" r="3.2" fill="#334155"/>
+    <text x="2443" y="868" class="col-name">created_at</text>
+    <text x="2873" y="868" text-anchor="end" class="col-type">timestamptz</text>
+    <rect x="2346" y="875" width="538" height="22" fill="#FAFAFA"/>
+    <line x1="2346" y1="875" x2="2884" y2="875" stroke="#EFEFEF" stroke-width="1"/>
+    <circle cx="2431" cy="886.0" r="3.2" fill="#334155"/>
+    <text x="2443" y="890" class="col-name">updated_at</text>
+    <text x="2873" y="890" text-anchor="end" class="col-type">timestamptz</text>
+  </g>
+  <g id="tbl-telemetry_readings">
+    <rect x="2345" y="980" width="540" height="246" rx="10" fill="#FFFFFF" stroke="#CFC0E8" stroke-width="1.8" filter="url(#shadow)"/>
+    <path d="M 2355 980 H 2875 Q 2885 980 2885 990 V 1018 H 2345 V 990 Q 2345 980 2355 980 Z" fill="#4C1D95"/>
+    <text x="2359" y="1004" class="tbl-title">telemetry_readings</text>
+    <rect x="2831" y="989" width="42" height="20" rx="4" fill="rgba(255,255,255,0.2)"/>
+    <text x="2852.0" y="1003" text-anchor="middle" class="tbl-task">T009</text>
+    <rect x="2742.8" y="989" width="80.2" height="20" rx="4" fill="rgba(255,255,255,0.16)"/>
+    <text x="2782.9" y="1003" text-anchor="middle" class="tbl-badge">APPEND-ONLY</text>
+    <rect x="2355" y="1021" width="24" height="16" rx="3" fill="#FEF3C7" stroke="#F59E0B" stroke-width="0.9"/>
+    <text x="2367.0" y="1032.5" text-anchor="middle" class="key-tag" fill="#92400E">PK</text>
+    <circle cx="2431" cy="1029.0" r="3.2" fill="#334155"/>
+    <text x="2443" y="1033" class="col-name-pk">id</text>
+    <text x="2873" y="1033" text-anchor="end" class="col-type">bigint identity</text>
+    <rect x="2346" y="1040" width="538" height="22" fill="#FAFAFA"/>
+    <line x1="2346" y1="1040" x2="2884" y2="1040" stroke="#EFEFEF" stroke-width="1"/>
+    <rect x="2355" y="1043" width="24" height="16" rx="3" fill="#EDE9FE" stroke="#8B5CF6" stroke-width="0.9"/>
+    <text x="2367.0" y="1054.5" text-anchor="middle" class="key-tag" fill="#5B21B6">FK</text>
+    <circle cx="2431" cy="1051.0" r="3.2" fill="#334155"/>
+    <text x="2443" y="1055" class="col-name">device_id</text>
+    <text x="2873" y="1055" text-anchor="end" class="col-type">bigint</text>
+    <line x1="2346" y1="1062" x2="2884" y2="1062" stroke="#EFEFEF" stroke-width="1"/>
+    <circle cx="2431" cy="1073.0" r="3.2" fill="#334155"/>
+    <text x="2443" y="1077" class="col-name">recorded_at</text>
+    <text x="2873" y="1077" text-anchor="end" class="col-type">timestamptz</text>
+    <rect x="2346" y="1084" width="538" height="22" fill="#FAFAFA"/>
+    <line x1="2346" y1="1084" x2="2884" y2="1084" stroke="#EFEFEF" stroke-width="1"/>
+    <circle cx="2431" cy="1095.0" r="3.2" fill="#334155"/>
+    <text x="2443" y="1099" class="col-name">latitude</text>
+    <text x="2873" y="1099" text-anchor="end" class="col-type">numeric(8,6)</text>
+    <line x1="2346" y1="1106" x2="2884" y2="1106" stroke="#EFEFEF" stroke-width="1"/>
+    <circle cx="2431" cy="1117.0" r="3.2" fill="#334155"/>
+    <text x="2443" y="1121" class="col-name">longitude</text>
+    <text x="2873" y="1121" text-anchor="end" class="col-type">numeric(9,6)</text>
+    <rect x="2346" y="1128" width="538" height="22" fill="#FAFAFA"/>
+    <line x1="2346" y1="1128" x2="2884" y2="1128" stroke="#EFEFEF" stroke-width="1"/>
+    <circle cx="2431" cy="1139.0" r="3.2" fill="#334155"/>
+    <text x="2443" y="1143" class="col-name">temperature_c</text>
+    <text x="2873" y="1143" text-anchor="end" class="col-type">numeric(5,2)</text>
+    <line x1="2346" y1="1150" x2="2884" y2="1150" stroke="#EFEFEF" stroke-width="1"/>
+    <circle cx="2431" cy="1161.0" r="3.2" fill="#334155"/>
+    <text x="2443" y="1165" class="col-name">device_status</text>
+    <text x="2873" y="1165" text-anchor="end" class="col-type">text (1..100)</text>
+    <rect x="2346" y="1172" width="538" height="22" fill="#FAFAFA"/>
+    <line x1="2346" y1="1172" x2="2884" y2="1172" stroke="#EFEFEF" stroke-width="1"/>
+    <circle cx="2431" cy="1183.0" r="3.2" fill="#FFFFFF" stroke="#94A3B8" stroke-width="1.3"/>
+    <text x="2443" y="1187" class="col-name">warning_note</text>
+    <text x="2873" y="1187" text-anchor="end" class="col-type">text (1..500)  NULL</text>
+    <line x1="2346" y1="1194" x2="2884" y2="1194" stroke="#EFEFEF" stroke-width="1"/>
+    <circle cx="2431" cy="1205.0" r="3.2" fill="#334155"/>
+    <text x="2443" y="1209" class="col-name">created_at</text>
+    <text x="2873" y="1209" text-anchor="end" class="col-type">timestamptz</text>
+  </g>
+  <g id="tbl-alerts">
+    <rect x="2345" y="1390" width="540" height="268" rx="10" fill="#FFFFFF" stroke="#CFC0E8" stroke-width="1.8" filter="url(#shadow)"/>
+    <path d="M 2355 1390 H 2875 Q 2885 1390 2885 1400 V 1428 H 2345 V 1400 Q 2345 1390 2355 1390 Z" fill="#4C1D95"/>
+    <text x="2359" y="1414" class="tbl-title">alerts</text>
+    <rect x="2831" y="1399" width="42" height="20" rx="4" fill="rgba(255,255,255,0.2)"/>
+    <text x="2852.0" y="1413" text-anchor="middle" class="tbl-task">T007</text>
+    <rect x="2749.0" y="1399" width="74.0" height="20" rx="4" fill="rgba(255,255,255,0.16)"/>
+    <text x="2786.0" y="1413" text-anchor="middle" class="tbl-badge">FAULT ONLY</text>
+    <rect x="2355" y="1431" width="24" height="16" rx="3" fill="#FEF3C7" stroke="#F59E0B" stroke-width="0.9"/>
+    <text x="2367.0" y="1442.5" text-anchor="middle" class="key-tag" fill="#92400E">PK</text>
+    <circle cx="2431" cy="1439.0" r="3.2" fill="#334155"/>
+    <text x="2443" y="1443" class="col-name-pk">id</text>
+    <text x="2873" y="1443" text-anchor="end" class="col-type">bigint identity</text>
+    <rect x="2346" y="1450" width="538" height="22" fill="#FAFAFA"/>
+    <line x1="2346" y1="1450" x2="2884" y2="1450" stroke="#EFEFEF" stroke-width="1"/>
+    <rect x="2355" y="1453" width="24" height="16" rx="3" fill="#EDE9FE" stroke="#8B5CF6" stroke-width="0.9"/>
+    <text x="2367.0" y="1464.5" text-anchor="middle" class="key-tag" fill="#5B21B6">FK</text>
+    <circle cx="2431" cy="1461.0" r="3.2" fill="#334155"/>
+    <text x="2443" y="1465" class="col-name">company_id</text>
+    <text x="2873" y="1465" text-anchor="end" class="col-type">bigint</text>
+    <line x1="2346" y1="1472" x2="2884" y2="1472" stroke="#EFEFEF" stroke-width="1"/>
+    <rect x="2355" y="1475" width="24" height="16" rx="3" fill="#EDE9FE" stroke="#8B5CF6" stroke-width="0.9"/>
+    <text x="2367.0" y="1486.5" text-anchor="middle" class="key-tag" fill="#5B21B6">FK</text>
+    <rect x="2383" y="1475" width="24" height="16" rx="3" fill="#DBEAFE" stroke="#60A5FA" stroke-width="0.9"/>
+    <text x="2395.0" y="1486.5" text-anchor="middle" class="key-tag" fill="#1E40AF">UK</text>
+    <circle cx="2431" cy="1483.0" r="3.2" fill="#334155"/>
+    <text x="2443" y="1487" class="col-name">installation_id</text>
+    <text x="2873" y="1487" text-anchor="end" class="col-type">bigint</text>
+    <rect x="2346" y="1494" width="538" height="22" fill="#FAFAFA"/>
+    <line x1="2346" y1="1494" x2="2884" y2="1494" stroke="#EFEFEF" stroke-width="1"/>
+    <circle cx="2431" cy="1505.0" r="3.2" fill="#334155"/>
+    <text x="2443" y="1509" class="col-name">fault_on</text>
+    <text x="2873" y="1509" text-anchor="end" class="col-type">date</text>
+    <line x1="2346" y1="1516" x2="2884" y2="1516" stroke="#EFEFEF" stroke-width="1"/>
+    <circle cx="2431" cy="1527.0" r="3.2" fill="#334155"/>
+    <text x="2443" y="1531" class="col-name">fault_note</text>
+    <text x="2873" y="1531" text-anchor="end" class="col-type">text (1..500)</text>
+    <rect x="2346" y="1538" width="538" height="22" fill="#FAFAFA"/>
+    <line x1="2346" y1="1538" x2="2884" y2="1538" stroke="#EFEFEF" stroke-width="1"/>
+    <rect x="2355" y="1541" width="24" height="16" rx="3" fill="#EDE9FE" stroke="#8B5CF6" stroke-width="0.9"/>
+    <text x="2367.0" y="1552.5" text-anchor="middle" class="key-tag" fill="#5B21B6">FK</text>
+    <circle cx="2431" cy="1549.0" r="3.2" fill="#FFFFFF" stroke="#94A3B8" stroke-width="1.3"/>
+    <text x="2443" y="1553" class="col-name">acknowledged_by</text>
+    <text x="2873" y="1553" text-anchor="end" class="col-type">bigint  NULL</text>
+    <line x1="2346" y1="1560" x2="2884" y2="1560" stroke="#EFEFEF" stroke-width="1"/>
+    <circle cx="2431" cy="1571.0" r="3.2" fill="#FFFFFF" stroke="#94A3B8" stroke-width="1.3"/>
+    <text x="2443" y="1575" class="col-name">acknowledged_at</text>
+    <text x="2873" y="1575" text-anchor="end" class="col-type">timestamptz  NULL</text>
+    <rect x="2346" y="1582" width="538" height="22" fill="#FAFAFA"/>
+    <line x1="2346" y1="1582" x2="2884" y2="1582" stroke="#EFEFEF" stroke-width="1"/>
+    <circle cx="2431" cy="1593.0" r="3.2" fill="#FFFFFF" stroke="#94A3B8" stroke-width="1.3"/>
+    <text x="2443" y="1597" class="col-name">resolved_at</text>
+    <text x="2873" y="1597" text-anchor="end" class="col-type">timestamptz  NULL</text>
+    <line x1="2346" y1="1604" x2="2884" y2="1604" stroke="#EFEFEF" stroke-width="1"/>
+    <circle cx="2431" cy="1615.0" r="3.2" fill="#334155"/>
+    <text x="2443" y="1619" class="col-name">created_at</text>
+    <text x="2873" y="1619" text-anchor="end" class="col-type">timestamptz</text>
+    <rect x="2346" y="1626" width="538" height="22" fill="#FAFAFA"/>
+    <line x1="2346" y1="1626" x2="2884" y2="1626" stroke="#EFEFEF" stroke-width="1"/>
+    <circle cx="2431" cy="1637.0" r="3.2" fill="#334155"/>
+    <text x="2443" y="1641" class="col-name">updated_at</text>
+    <text x="2873" y="1641" text-anchor="end" class="col-type">timestamptz</text>
+  </g>
+  <g class="edge-audit">
+    <path d="M 425.0 424.0 L 425.0 510.0" fill="none" stroke="#64748B" stroke-width="1.5" stroke-dasharray="6,4"/>
+    <line x1="431.0" y1="431.0" x2="419.0" y2="431.0" stroke="#64748B" stroke-width="2" stroke-linecap="round"/>
+    <circle cx="425.0" cy="439.5" r="4.2" fill="#FFFFFF" stroke="#64748B" stroke-width="1.8"/>
+    <line x1="425.0" y1="497.0" x2="418.5" y2="509.0" stroke="#64748B" stroke-width="2" stroke-linecap="round"/>
+    <line x1="425.0" y1="497.0" x2="431.5" y2="509.0" stroke="#64748B" stroke-width="2" stroke-linecap="round"/>
+    <circle cx="425.0" cy="490.0" r="4.2" fill="#FFFFFF" stroke="#64748B" stroke-width="1.8"/>
+  </g>
+  <g class="edge-audit">
+    <path d="M 885.0 255.0 L 798.0 255.0 Q 790.0 255.0 790.0 263.0 L 790.0 683.0 Q 790.0 691.0 782.0 691.0 L 695.0 691.0" fill="none" stroke="#64748B" stroke-width="1.5" stroke-dasharray="6,4"/>
+    <line x1="878.0" y1="261.0" x2="878.0" y2="249.0" stroke="#64748B" stroke-width="2" stroke-linecap="round"/>
+    <circle cx="869.5" cy="255.0" r="4.2" fill="#FFFFFF" stroke="#64748B" stroke-width="1.8"/>
+    <line x1="708.0" y1="691.0" x2="696.0" y2="684.5" stroke="#64748B" stroke-width="2" stroke-linecap="round"/>
+    <line x1="708.0" y1="691.0" x2="696.0" y2="697.5" stroke="#64748B" stroke-width="2" stroke-linecap="round"/>
+    <circle cx="715.0" cy="691.0" r="4.2" fill="#FFFFFF" stroke="#64748B" stroke-width="1.8"/>
+  </g>
+  <g class="edge-audit">
+    <path d="M 545.0 200.0 L 545.0 178.0 Q 545.0 170.0 553.0 170.0 L 1877.0 170.0 Q 1885.0 170.0 1885.0 178.0 L 1885.0 200.0" fill="none" stroke="#64748B" stroke-width="1.5" stroke-dasharray="6,4"/>
+    <line x1="539.0" y1="193.0" x2="551.0" y2="193.0" stroke="#64748B" stroke-width="2" stroke-linecap="round"/>
+    <line x1="539.0" y1="187.0" x2="551.0" y2="187.0" stroke="#64748B" stroke-width="2" stroke-linecap="round"/>
+    <line x1="1885.0" y1="187.0" x2="1878.5" y2="199.0" stroke="#64748B" stroke-width="2" stroke-linecap="round"/>
+    <line x1="1885.0" y1="187.0" x2="1891.5" y2="199.0" stroke="#64748B" stroke-width="2" stroke-linecap="round"/>
+    <circle cx="1885.0" cy="180.0" r="4.2" fill="#FFFFFF" stroke="#64748B" stroke-width="1.8"/>
+  </g>
+  <g class="edge-audit">
+    <path d="M 155.0 249.0 L 86.0 249.0 Q 78.0 249.0 78.0 257.0 L 78.0 1346.0 Q 78.0 1354.0 86.0 1354.0 L 155.0 1354.0" fill="none" stroke="#64748B" stroke-width="1.5" stroke-dasharray="6,4"/>
+    <line x1="148.0" y1="255.0" x2="148.0" y2="243.0" stroke="#64748B" stroke-width="2" stroke-linecap="round"/>
+    <line x1="142.0" y1="255.0" x2="142.0" y2="243.0" stroke="#64748B" stroke-width="2" stroke-linecap="round"/>
+    <line x1="142.0" y1="1354.0" x2="154.0" y2="1360.5" stroke="#64748B" stroke-width="2" stroke-linecap="round"/>
+    <line x1="142.0" y1="1354.0" x2="154.0" y2="1347.5" stroke="#64748B" stroke-width="2" stroke-linecap="round"/>
+    <circle cx="135.0" cy="1354.0" r="4.2" fill="#FFFFFF" stroke="#64748B" stroke-width="1.8"/>
+  </g>
+  <g class="edge-audit">
+    <path d="M 695.0 271.0 L 734.0 271.0 Q 742.0 271.0 742.0 279.0 L 742.0 768.0 Q 742.0 776.0 750.0 776.0 L 885.0 776.0" fill="none" stroke="#64748B" stroke-width="1.5" stroke-dasharray="6,4"/>
+    <line x1="702.0" y1="265.0" x2="702.0" y2="277.0" stroke="#64748B" stroke-width="2" stroke-linecap="round"/>
+    <circle cx="710.5" cy="271.0" r="4.2" fill="#FFFFFF" stroke="#64748B" stroke-width="1.8"/>
+    <line x1="872.0" y1="776.0" x2="884.0" y2="782.5" stroke="#64748B" stroke-width="2" stroke-linecap="round"/>
+    <line x1="872.0" y1="776.0" x2="884.0" y2="769.5" stroke="#64748B" stroke-width="2" stroke-linecap="round"/>
+    <circle cx="865.0" cy="776.0" r="4.2" fill="#FFFFFF" stroke="#64748B" stroke-width="1.8"/>
+  </g>
+  <g class="edge-audit">
+    <path d="M 695.0 293.0 L 718.0 293.0 Q 726.0 293.0 726.0 301.0 L 726.0 1096.0 Q 726.0 1104.0 734.0 1104.0 L 885.0 1104.0" fill="none" stroke="#64748B" stroke-width="1.5" stroke-dasharray="6,4"/>
+    <line x1="702.0" y1="287.0" x2="702.0" y2="299.0" stroke="#64748B" stroke-width="2" stroke-linecap="round"/>
+    <circle cx="710.5" cy="293.0" r="4.2" fill="#FFFFFF" stroke="#64748B" stroke-width="1.8"/>
+    <line x1="872.0" y1="1104.0" x2="884.0" y2="1110.5" stroke="#64748B" stroke-width="2" stroke-linecap="round"/>
+    <line x1="872.0" y1="1104.0" x2="884.0" y2="1097.5" stroke="#64748B" stroke-width="2" stroke-linecap="round"/>
+    <circle cx="865.0" cy="1104.0" r="4.2" fill="#FFFFFF" stroke="#64748B" stroke-width="1.8"/>
+  </g>
+  <g class="edge-audit">
+    <path d="M 695.0 315.0 L 752.0 315.0 Q 760.0 315.0 760.0 323.0 L 760.0 1676.0 Q 760.0 1684.0 768.0 1684.0 L 885.0 1684.0" fill="none" stroke="#64748B" stroke-width="1.5" stroke-dasharray="6,4"/>
+    <line x1="702.0" y1="309.0" x2="702.0" y2="321.0" stroke="#64748B" stroke-width="2" stroke-linecap="round"/>
+    <circle cx="710.5" cy="315.0" r="4.2" fill="#FFFFFF" stroke="#64748B" stroke-width="1.8"/>
+    <line x1="872.0" y1="1684.0" x2="884.0" y2="1690.5" stroke="#64748B" stroke-width="2" stroke-linecap="round"/>
+    <line x1="872.0" y1="1684.0" x2="884.0" y2="1677.5" stroke="#64748B" stroke-width="2" stroke-linecap="round"/>
+    <circle cx="865.0" cy="1684.0" r="4.2" fill="#FFFFFF" stroke="#64748B" stroke-width="1.8"/>
+  </g>
+  <g class="edge-audit">
+    <path d="M 425.0 200.0 L 425.0 152.0 Q 425.0 144.0 433.0 144.0 L 2927.0 144.0 Q 2935.0 144.0 2935.0 152.0 L 2935.0 812.0 Q 2935.0 820.0 2927.0 820.0 L 2885.0 820.0" fill="none" stroke="#64748B" stroke-width="1.5" stroke-dasharray="6,4"/>
+    <line x1="419.0" y1="193.0" x2="431.0" y2="193.0" stroke="#64748B" stroke-width="2" stroke-linecap="round"/>
+    <circle cx="425.0" cy="184.5" r="4.2" fill="#FFFFFF" stroke="#64748B" stroke-width="1.8"/>
+    <line x1="2898.0" y1="820.0" x2="2886.0" y2="813.5" stroke="#64748B" stroke-width="2" stroke-linecap="round"/>
+    <line x1="2898.0" y1="820.0" x2="2886.0" y2="826.5" stroke="#64748B" stroke-width="2" stroke-linecap="round"/>
+    <circle cx="2905.0" cy="820.0" r="4.2" fill="#FFFFFF" stroke="#64748B" stroke-width="1.8"/>
+  </g>
+  <g class="edge-audit">
+    <path d="M 305.0 200.0 L 305.0 126.0 Q 305.0 118.0 313.0 118.0 L 2960.0 118.0 Q 2968.0 118.0 2968.0 126.0 L 2968.0 1541.0 Q 2968.0 1549.0 2960.0 1549.0 L 2885.0 1549.0" fill="none" stroke="#64748B" stroke-width="1.5" stroke-dasharray="6,4"/>
+    <line x1="299.0" y1="193.0" x2="311.0" y2="193.0" stroke="#64748B" stroke-width="2" stroke-linecap="round"/>
+    <circle cx="305.0" cy="184.5" r="4.2" fill="#FFFFFF" stroke="#64748B" stroke-width="1.8"/>
+    <line x1="2898.0" y1="1549.0" x2="2886.0" y2="1542.5" stroke="#64748B" stroke-width="2" stroke-linecap="round"/>
+    <line x1="2898.0" y1="1549.0" x2="2886.0" y2="1555.5" stroke="#64748B" stroke-width="2" stroke-linecap="round"/>
+    <circle cx="2905.0" cy="1549.0" r="4.2" fill="#FFFFFF" stroke="#64748B" stroke-width="1.8"/>
+  </g>
+  <g class="edge-core">
+    <path d="M 1425.0 315.0 L 1512.0 315.0 Q 1520.0 315.0 1520.0 323.0 L 1520.0 523.0 Q 1520.0 531.0 1528.0 531.0 L 1615.0 531.0" fill="none" stroke="#1F2937" stroke-width="2.0" />
+    <line x1="1432.0" y1="309.0" x2="1432.0" y2="321.0" stroke="#1F2937" stroke-width="2" stroke-linecap="round"/>
+    <line x1="1438.0" y1="309.0" x2="1438.0" y2="321.0" stroke="#1F2937" stroke-width="2" stroke-linecap="round"/>
+    <line x1="1602.0" y1="531.0" x2="1614.0" y2="537.5" stroke="#1F2937" stroke-width="2" stroke-linecap="round"/>
+    <line x1="1602.0" y1="531.0" x2="1614.0" y2="524.5" stroke="#1F2937" stroke-width="2" stroke-linecap="round"/>
+    <circle cx="1595.0" cy="531.0" r="4.2" fill="#FFFFFF" stroke="#1F2937" stroke-width="1.8"/>
+  </g>
+  <g class="edge-core">
+    <path d="M 1885.0 380.0 L 1885.0 460.0" fill="none" stroke="#1F2937" stroke-width="2.0" />
+    <line x1="1891.0" y1="387.0" x2="1879.0" y2="387.0" stroke="#1F2937" stroke-width="2" stroke-linecap="round"/>
+    <line x1="1891.0" y1="393.0" x2="1879.0" y2="393.0" stroke="#1F2937" stroke-width="2" stroke-linecap="round"/>
+    <line x1="1879.0" y1="453.0" x2="1891.0" y2="453.0" stroke="#1F2937" stroke-width="2" stroke-linecap="round"/>
+    <circle cx="1885.0" cy="444.5" r="4.2" fill="#FFFFFF" stroke="#1F2937" stroke-width="1.8"/>
+  </g>
+  <g class="edge-core">
+    <path d="M 2155.0 277.0 L 2242.0 277.0 Q 2250.0 277.0 2250.0 285.0 L 2250.0 439.0 Q 2250.0 447.0 2258.0 447.0 L 2345.0 447.0" fill="none" stroke="#1F2937" stroke-width="2.0" />
+    <line x1="2162.0" y1="271.0" x2="2162.0" y2="283.0" stroke="#1F2937" stroke-width="2" stroke-linecap="round"/>
+    <circle cx="2170.5" cy="277.0" r="4.2" fill="#FFFFFF" stroke="#1F2937" stroke-width="1.8"/>
+    <line x1="2338.0" y1="453.0" x2="2338.0" y2="441.0" stroke="#1F2937" stroke-width="2" stroke-linecap="round"/>
+    <circle cx="2329.5" cy="447.0" r="4.2" fill="#FFFFFF" stroke="#1F2937" stroke-width="1.8"/>
+  </g>
+  <g class="edge-core">
+    <path d="M 1155.0 512.0 L 1155.0 595.0" fill="none" stroke="#1F2937" stroke-width="2.0" />
+    <line x1="1161.0" y1="519.0" x2="1149.0" y2="519.0" stroke="#1F2937" stroke-width="2" stroke-linecap="round"/>
+    <line x1="1161.0" y1="525.0" x2="1149.0" y2="525.0" stroke="#1F2937" stroke-width="2" stroke-linecap="round"/>
+    <line x1="1155.0" y1="582.0" x2="1148.5" y2="594.0" stroke="#1F2937" stroke-width="2" stroke-linecap="round"/>
+    <line x1="1155.0" y1="582.0" x2="1161.5" y2="594.0" stroke="#1F2937" stroke-width="2" stroke-linecap="round"/>
+    <circle cx="1155.0" cy="575.0" r="4.2" fill="#FFFFFF" stroke="#1F2937" stroke-width="1.8"/>
+  </g>
+  <g class="edge-core">
+    <path d="M 885.0 381.0 L 833.0 381.0 Q 825.0 381.0 825.0 389.0 L 825.0 1008.0 Q 825.0 1016.0 833.0 1016.0 L 885.0 1016.0" fill="none" stroke="#1F2937" stroke-width="2.0" />
+    <line x1="878.0" y1="387.0" x2="878.0" y2="375.0" stroke="#1F2937" stroke-width="2" stroke-linecap="round"/>
+    <line x1="872.0" y1="387.0" x2="872.0" y2="375.0" stroke="#1F2937" stroke-width="2" stroke-linecap="round"/>
+    <line x1="872.0" y1="1016.0" x2="884.0" y2="1022.5" stroke="#1F2937" stroke-width="2" stroke-linecap="round"/>
+    <line x1="872.0" y1="1016.0" x2="884.0" y2="1009.5" stroke="#1F2937" stroke-width="2" stroke-linecap="round"/>
+    <circle cx="865.0" cy="1016.0" r="4.2" fill="#FFFFFF" stroke="#1F2937" stroke-width="1.8"/>
+  </g>
+  <g class="edge-core">
+    <path d="M 885.0 425.0 L 860.0 425.0 Q 852.0 425.0 852.0 433.0 L 852.0 1412.0 Q 852.0 1420.0 860.0 1420.0 L 885.0 1420.0" fill="none" stroke="#1F2937" stroke-width="2.0" />
+    <line x1="878.0" y1="431.0" x2="878.0" y2="419.0" stroke="#1F2937" stroke-width="2" stroke-linecap="round"/>
+    <circle cx="869.5" cy="425.0" r="4.2" fill="#FFFFFF" stroke="#1F2937" stroke-width="1.8"/>
+    <line x1="872.0" y1="1420.0" x2="884.0" y2="1426.5" stroke="#1F2937" stroke-width="2" stroke-linecap="round"/>
+    <line x1="872.0" y1="1420.0" x2="884.0" y2="1413.5" stroke="#1F2937" stroke-width="2" stroke-linecap="round"/>
+    <circle cx="865.0" cy="1420.0" r="4.2" fill="#FFFFFF" stroke="#1F2937" stroke-width="1.8"/>
+  </g>
+  <g class="edge-composite">
+    <path d="M 1425.0 688.0 L 1482.0 688.0 Q 1490.0 688.0 1490.0 696.0 L 1490.0 1434.0 Q 1490.0 1442.0 1482.0 1442.0 L 1425.0 1442.0" fill="none" stroke="#6D28D9" stroke-width="2.2" />
+    <line x1="1432.0" y1="682.0" x2="1432.0" y2="694.0" stroke="#6D28D9" stroke-width="2" stroke-linecap="round"/>
+    <circle cx="1440.5" cy="688.0" r="4.2" fill="#FFFFFF" stroke="#6D28D9" stroke-width="1.8"/>
+    <line x1="1438.0" y1="1442.0" x2="1426.0" y2="1435.5" stroke="#6D28D9" stroke-width="2" stroke-linecap="round"/>
+    <line x1="1438.0" y1="1442.0" x2="1426.0" y2="1448.5" stroke="#6D28D9" stroke-width="2" stroke-linecap="round"/>
+    <circle cx="1445.0" cy="1442.0" r="4.2" fill="#FFFFFF" stroke="#6D28D9" stroke-width="1.8"/>
+  </g>
+  <g class="edge-composite">
+    <path d="M 1155.0 1191.0 L 1155.0 1305.0" fill="none" stroke="#6D28D9" stroke-width="2.2" />
+    <line x1="1161.0" y1="1198.0" x2="1149.0" y2="1198.0" stroke="#6D28D9" stroke-width="2" stroke-linecap="round"/>
+    <circle cx="1155.0" cy="1206.5" r="4.2" fill="#FFFFFF" stroke="#6D28D9" stroke-width="1.8"/>
+    <line x1="1155.0" y1="1292.0" x2="1148.5" y2="1304.0" stroke="#6D28D9" stroke-width="2" stroke-linecap="round"/>
+    <line x1="1155.0" y1="1292.0" x2="1161.5" y2="1304.0" stroke="#6D28D9" stroke-width="2" stroke-linecap="round"/>
+    <circle cx="1155.0" cy="1285.0" r="4.2" fill="#FFFFFF" stroke="#6D28D9" stroke-width="1.8"/>
+  </g>
+  <g class="edge-core">
+    <path d="M 2615.0 534.0 L 2615.0 595.0" fill="none" stroke="#1F2937" stroke-width="2.0" />
+    <line x1="2621.0" y1="541.0" x2="2609.0" y2="541.0" stroke="#1F2937" stroke-width="2" stroke-linecap="round"/>
+    <line x1="2621.0" y1="547.0" x2="2609.0" y2="547.0" stroke="#1F2937" stroke-width="2" stroke-linecap="round"/>
+    <line x1="2615.0" y1="582.0" x2="2608.5" y2="594.0" stroke="#1F2937" stroke-width="2" stroke-linecap="round"/>
+    <line x1="2615.0" y1="582.0" x2="2621.5" y2="594.0" stroke="#1F2937" stroke-width="2" stroke-linecap="round"/>
+    <circle cx="2615.0" cy="575.0" r="4.2" fill="#FFFFFF" stroke="#1F2937" stroke-width="1.8"/>
+  </g>
+  <g class="edge-core">
+    <path d="M 2345.0 666.0 L 2258.0 666.0 Q 2250.0 666.0 2250.0 674.0 L 2250.0 972.0 Q 2250.0 980.0 2242.0 980.0 L 2155.0 980.0" fill="none" stroke="#1F2937" stroke-width="2.0" />
+    <line x1="2338.0" y1="672.0" x2="2338.0" y2="660.0" stroke="#1F2937" stroke-width="2" stroke-linecap="round"/>
+    <line x1="2332.0" y1="672.0" x2="2332.0" y2="660.0" stroke="#1F2937" stroke-width="2" stroke-linecap="round"/>
+    <line x1="2168.0" y1="980.0" x2="2156.0" y2="973.5" stroke="#1F2937" stroke-width="2" stroke-linecap="round"/>
+    <line x1="2168.0" y1="980.0" x2="2156.0" y2="986.5" stroke="#1F2937" stroke-width="2" stroke-linecap="round"/>
+    <circle cx="2175.0" cy="980.0" r="4.2" fill="#FFFFFF" stroke="#1F2937" stroke-width="1.8"/>
+  </g>
+  <g class="edge-composite">
+    <path d="M 1425.0 666.0 L 1542.0 666.0 Q 1550.0 666.0 1550.0 674.0 L 1550.0 950.0 Q 1550.0 958.0 1558.0 958.0 L 1615.0 958.0" fill="none" stroke="#6D28D9" stroke-width="2.2" />
+    <line x1="1432.0" y1="660.0" x2="1432.0" y2="672.0" stroke="#6D28D9" stroke-width="2" stroke-linecap="round"/>
+    <line x1="1438.0" y1="660.0" x2="1438.0" y2="672.0" stroke="#6D28D9" stroke-width="2" stroke-linecap="round"/>
+    <line x1="1602.0" y1="958.0" x2="1614.0" y2="964.5" stroke="#6D28D9" stroke-width="2" stroke-linecap="round"/>
+    <line x1="1602.0" y1="958.0" x2="1614.0" y2="951.5" stroke="#6D28D9" stroke-width="2" stroke-linecap="round"/>
+    <circle cx="1595.0" cy="958.0" r="4.2" fill="#FFFFFF" stroke="#6D28D9" stroke-width="1.8"/>
+  </g>
+  <g class="edge-composite">
+    <path d="M 1885.0 1221.0 L 1885.0 1390.0" fill="none" stroke="#6D28D9" stroke-width="2.2" />
+    <line x1="1891.0" y1="1228.0" x2="1879.0" y2="1228.0" stroke="#6D28D9" stroke-width="2" stroke-linecap="round"/>
+    <line x1="1891.0" y1="1234.0" x2="1879.0" y2="1234.0" stroke="#6D28D9" stroke-width="2" stroke-linecap="round"/>
+    <line x1="1879.0" y1="1383.0" x2="1891.0" y2="1383.0" stroke="#6D28D9" stroke-width="2" stroke-linecap="round"/>
+    <line x1="1879.0" y1="1377.0" x2="1891.0" y2="1377.0" stroke="#6D28D9" stroke-width="2" stroke-linecap="round"/>
+  </g>
+  <g class="edge-composite">
+    <path d="M 2155.0 1068.0 L 2242.0 1068.0 Q 2250.0 1068.0 2250.0 1076.0 L 2250.0 1475.0 Q 2250.0 1483.0 2258.0 1483.0 L 2345.0 1483.0" fill="none" stroke="#6D28D9" stroke-width="2.2" />
+    <line x1="2162.0" y1="1062.0" x2="2162.0" y2="1074.0" stroke="#6D28D9" stroke-width="2" stroke-linecap="round"/>
+    <line x1="2168.0" y1="1062.0" x2="2168.0" y2="1074.0" stroke="#6D28D9" stroke-width="2" stroke-linecap="round"/>
+    <line x1="2338.0" y1="1489.0" x2="2338.0" y2="1477.0" stroke="#6D28D9" stroke-width="2" stroke-linecap="round"/>
+    <circle cx="2329.5" cy="1483.0" r="4.2" fill="#FFFFFF" stroke="#6D28D9" stroke-width="1.8"/>
+  </g>
+  <g class="edge-core">
+    <path d="M 2615.0 907.0 L 2615.0 980.0" fill="none" stroke="#1F2937" stroke-width="2.0" />
+    <line x1="2621.0" y1="914.0" x2="2609.0" y2="914.0" stroke="#1F2937" stroke-width="2" stroke-linecap="round"/>
+    <line x1="2621.0" y1="920.0" x2="2609.0" y2="920.0" stroke="#1F2937" stroke-width="2" stroke-linecap="round"/>
+    <line x1="2615.0" y1="967.0" x2="2608.5" y2="979.0" stroke="#1F2937" stroke-width="2" stroke-linecap="round"/>
+    <line x1="2615.0" y1="967.0" x2="2621.5" y2="979.0" stroke="#1F2937" stroke-width="2" stroke-linecap="round"/>
+    <circle cx="2615.0" cy="960.0" r="4.2" fill="#FFFFFF" stroke="#1F2937" stroke-width="1.8"/>
+  </g>
+  <g class="edge-core">
+    <path d="M 885.0 1376.0 L 695.0 1376.0" fill="none" stroke="#1F2937" stroke-width="2.0" />
+    <line x1="878.0" y1="1382.0" x2="878.0" y2="1370.0" stroke="#1F2937" stroke-width="2" stroke-linecap="round"/>
+    <line x1="872.0" y1="1382.0" x2="872.0" y2="1370.0" stroke="#1F2937" stroke-width="2" stroke-linecap="round"/>
+    <line x1="708.0" y1="1376.0" x2="696.0" y2="1369.5" stroke="#1F2937" stroke-width="2" stroke-linecap="round"/>
+    <line x1="708.0" y1="1376.0" x2="696.0" y2="1382.5" stroke="#1F2937" stroke-width="2" stroke-linecap="round"/>
+    <circle cx="715.0" cy="1376.0" r="4.2" fill="#FFFFFF" stroke="#1F2937" stroke-width="1.8"/>
+  </g>
+  <g class="pill-audit">
+    <rect x="357.2" y="457.0" width="135.6" height="20" rx="5" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1"/>
+    <text x="425.0" y="471.0" text-anchor="middle" class="edge-pill" fill="#475569">0..1 : N · admin_id</text>
+  </g>
+  <g class="pill-audit">
+    <rect x="715.8" y="455.0" width="148.4" height="20" rx="5" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1"/>
+    <text x="790.0" y="469.0" text-anchor="middle" class="edge-pill" fill="#475569">0..1 : N · company_id</text>
+  </g>
+  <g class="pill-audit">
+    <rect x="1092.2" y="160.0" width="135.6" height="20" rx="5" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1"/>
+    <text x="1160.0" y="174.0" text-anchor="middle" class="edge-pill" fill="#475569">1 : N · uploaded_by</text>
+  </g>
+  <g class="pill-audit">
+    <rect x="19.8" y="980.0" width="116.4" height="20" rx="5" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1"/>
+    <text x="78.0" y="994.0" text-anchor="middle" class="edge-pill" fill="#475569">1 : N · admin_id</text>
+  </g>
+  <g class="pill-audit">
+    <rect x="712.6" y="805.0" width="154.8" height="20" rx="5" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1"/>
+    <text x="790.0" y="819.0" text-anchor="middle" class="edge-pill" fill="#475569">0..1 : N · archived_by</text>
+  </g>
+  <g class="pill-audit">
+    <rect x="712.6" y="1130.0" width="154.8" height="20" rx="5" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1"/>
+    <text x="790.0" y="1144.0" text-anchor="middle" class="edge-pill" fill="#475569">0..1 : N · archived_by</text>
+  </g>
+  <g class="pill-audit">
+    <rect x="709.4" y="1680.0" width="161.2" height="20" rx="5" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1"/>
+    <text x="790.0" y="1694.0" text-anchor="middle" class="edge-pill" fill="#475569">0..1 : N · cancelled_by</text>
+  </g>
+  <g class="pill-audit">
+    <rect x="2147.0" y="134.0" width="206.0" height="20" rx="5" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1"/>
+    <text x="2250.0" y="148.0" text-anchor="middle" class="edge-pill" fill="#475569">0..1 : N · devices.archived_by</text>
+  </g>
+  <g class="pill-audit">
+    <rect x="2137.4" y="108.0" width="225.2" height="20" rx="5" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1"/>
+    <text x="2250.0" y="122.0" text-anchor="middle" class="edge-pill" fill="#475569">0..1 : N · alerts.acknowledged_by</text>
+  </g>
+  <g class="pill-core">
+    <rect x="1477.8" y="385.0" width="84.4" height="20" rx="5" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1"/>
+    <text x="1520.0" y="399.0" text-anchor="middle" class="edge-pill" fill="#1F2937">1 : N · has</text>
+  </g>
+  <g class="pill-core">
+    <rect x="1810.8" y="410.0" width="148.4" height="20" rx="5" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1"/>
+    <text x="1885.0" y="424.0" text-anchor="middle" class="edge-pill" fill="#1F2937">1 : 0..1 · signed PDF</text>
+  </g>
+  <g class="pill-core">
+    <rect x="2163.0" y="335.0" width="174.0" height="20" rx="5" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1"/>
+    <text x="2250.0" y="349.0" text-anchor="middle" class="edge-pill" fill="#1F2937">0..1 : 0..1 · receipt PDF</text>
+  </g>
+  <g class="pill-core">
+    <rect x="1109.6" y="543.5" width="90.8" height="20" rx="5" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1"/>
+    <text x="1155.0" y="557.5" text-anchor="middle" class="edge-pill" fill="#1F2937">1 : N · owns</text>
+  </g>
+  <g class="pill-core">
+    <rect x="735.0" y="908.0" width="110.0" height="20" rx="5" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1"/>
+    <text x="790.0" y="922.0" text-anchor="middle" class="edge-pill" fill="#1F2937">1 : N · employs</text>
+  </g>
+  <g class="pill-core">
+    <rect x="703.0" y="1245.0" width="174.0" height="20" rx="5" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1"/>
+    <text x="790.0" y="1259.0" text-anchor="middle" class="edge-pill" fill="#1F2937">0..1 : N · Draft optional</text>
+  </g>
+  <g class="pill-composite">
+    <rect x="1407.4" y="1255.0" width="225.2" height="20" rx="5" fill="#F5F3FF" stroke="#C4B5FD" stroke-width="1"/>
+    <text x="1520.0" y="1269.0" text-anchor="middle" class="edge-pill" fill="#5B21B6">0..1 : N · (company_id, truck_id)</text>
+  </g>
+  <g class="pill-composite">
+    <rect x="1039.2" y="1238.0" width="231.6" height="20" rx="5" fill="#F5F3FF" stroke="#C4B5FD" stroke-width="1"/>
+    <text x="1155.0" y="1252.0" text-anchor="middle" class="edge-pill" fill="#5B21B6">0..1 : N · (company_id, driver_id)</text>
+  </g>
+  <g class="pill-core">
+    <rect x="2540.8" y="554.5" width="148.4" height="20" rx="5" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1"/>
+    <text x="2615.0" y="568.5" text-anchor="middle" class="edge-pill" fill="#1F2937">1 : N · model &amp; batch</text>
+  </g>
+  <g class="pill-core">
+    <rect x="2179.0" y="785.0" width="142.0" height="20" rx="5" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1"/>
+    <text x="2250.0" y="799.0" text-anchor="middle" class="edge-pill" fill="#1F2937">1 : N · max 1 active</text>
+  </g>
+  <g class="pill-composite">
+    <rect x="1417.0" y="805.0" width="206.0" height="20" rx="5" fill="#F5F3FF" stroke="#C4B5FD" stroke-width="1"/>
+    <text x="1520.0" y="819.0" text-anchor="middle" class="edge-pill" fill="#5B21B6">1 : N · (company_id, truck_id)</text>
+  </g>
+  <g class="pill-composite">
+    <rect x="1759.6" y="1295.5" width="250.8" height="20" rx="5" fill="#F5F3FF" stroke="#C4B5FD" stroke-width="1"/>
+    <text x="1885.0" y="1309.5" text-anchor="middle" class="edge-pill" fill="#5B21B6">1 : 1 · (company_id, installation_id)</text>
+  </g>
+  <g class="pill-composite">
+    <rect x="2115.0" y="1335.0" width="270.0" height="20" rx="5" fill="#F5F3FF" stroke="#C4B5FD" stroke-width="1"/>
+    <text x="2250.0" y="1349.0" text-anchor="middle" class="edge-pill" fill="#5B21B6">1 : 0..1 · (company_id, installation_id)</text>
+  </g>
+  <g class="pill-core">
+    <rect x="2537.6" y="933.5" width="154.8" height="20" rx="5" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1"/>
+    <text x="2615.0" y="947.5" text-anchor="middle" class="edge-pill" fill="#1F2937">1 : N · sends readings</text>
+  </g>
+  <g class="pill-core">
+    <rect x="725.4" y="1366.0" width="129.2" height="20" rx="5" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1"/>
+    <text x="790.0" y="1380.0" text-anchor="middle" class="edge-pill" fill="#1F2937">1 : N · live views</text>
+  </g>
+</svg>

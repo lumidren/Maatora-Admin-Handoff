@@ -93,4 +93,4 @@ The areas are the same on both sides: auth, companies, contracts, subscriptions,
 ## Open points
 
 - **Owner sign-off:** all 44 PRD questions are closed using team suggestions (`prds/ANSWERED-QUESTIONS.md`); the owner can still overrule the 9 questions added in the 12 Dec review, the 12-hour session cap (`P002`, `T004`), or `Q9` (video specs).
-- **Owner database schema:** if the owner sends a schema, `engineering/database.md` is checked against it.
+- **Database schema:** built by the team in `engineering/database.md` for the new system (`Q7`, 19 Dec 2026; no external schema from the owner).
