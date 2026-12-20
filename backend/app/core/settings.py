@@ -47,6 +47,7 @@ class Settings(BaseSettings):
     cookie_secure: bool = Field(default=False)
     allow_bearer_auth: bool = Field(default=False)
     enable_cleanup_thread: bool = Field(default=True)
+    seed_demo_data: bool = Field(default=False)
 
     @field_validator("database_url")
     @classmethod

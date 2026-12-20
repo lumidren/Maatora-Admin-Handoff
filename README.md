@@ -74,24 +74,36 @@ GRANT USAGE ON SCHEMA public TO maatora_app;
 
 Requires `uv 0.12.19` (installs/selects Python `3.13.15` via `backend/.python-version`).
 
+The backend uses **Dependency Injection + dual Repositories** (`REPO_BACKEND=inmemory|postgres`):
+
+- **Repository contracts:** `backend/app/repositories/protocols.py` (10 `@runtime_checkable` `Protocol`s).
+- **In-memory implementation (default):** `backend/app/repositories/inmemory/` — runs all 35 endpoints (`P002`–`P014`), CLI commands, and unit/API tests with **zero PostgreSQL required**.
+- **PostgreSQL implementation:** `backend/app/repositories/postgres/` — matches the exact same `Protocol`s, ready to plug in once the owner's schema lands in `engineering/database.md` (zero changes in `app/services/` or `app/actions/`).
+- **Composition root:** `backend/app/services/container.py` (`ServiceContainer`) + `backend/app/actions/deps.py`.
+
+Run locally in-memory with pre-seeded demo data (no PostgreSQL needed):
+
 ```bash
-cp backend/.env.example backend/.env   # fill in real DB passwords and a >=32-byte JWT_SECRET_KEY
 cd backend
 uv sync
-uv run alembic upgrade head
+REPO_BACKEND=inmemory \
+SEED_DEMO_DATA=true \
+JWT_SECRET_KEY="$(python3 -c 'import secrets; print(secrets.token_hex(32))')" \
 uv run uvicorn app.main:app --reload --port 8000
 ```
 
-Backend quality gate (from `backend/`):
+*(Default demo admin when `SEED_DEMO_DATA=true`: `admin@maatora.com` / `DemoAdmin123!`, or override via `SEED_ADMIN_EMAIL`, `SEED_ADMIN_NAME`, `SEED_ADMIN_PASSWORD`.)*
+
+Backend quality gate (from `backend/`, runs 100% in-memory):
 
 ```bash
 uv run ruff check .
 uv run ruff format --check .
-uv run mypy app
-uv run pytest
+uv run mypy app seed tests
+uv run pytest -v
 ```
 
-Admin CLI (from `backend/`): `uv run python -m app.cli --help`.
+Admin CLI (from `backend/`): `uv run python -m app.cli --help` (`create-admin`, `set-password`, `deactivate-admin`, `check-log-chain`, `clean-up`).
 
 ### 3. Frontend (`frontend/`, entry point `frontend/src/main.tsx`)
 

@@ -324,8 +324,13 @@ def _http_status_to_error_code(status_code: int) -> ErrorCode:
 
 @asynccontextmanager
 async def _lifespan(_app: FastAPI) -> AsyncIterator[None]:
-    """Validate runtime settings on startup (T002 adds the daily cleanup thread here)."""
-    get_settings()
+    """Validate runtime settings on startup and optionally seed in-memory demo data."""
+    settings = get_settings()
+    if settings.repo_backend == "inmemory" and settings.seed_demo_data:
+        from app.services.container import ServiceContainer, get_default_inmemory_store
+        from app.services.demo_seed import seed_inmemory_demo
+
+        seed_inmemory_demo(ServiceContainer.in_memory(get_default_inmemory_store()))
     yield
 
 
