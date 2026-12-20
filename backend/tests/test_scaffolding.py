@@ -8,9 +8,13 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
+from alembic.config import Config
+from alembic.script import ScriptDirectory
 from fastapi import APIRouter, Request, Response
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
+from sqlalchemy import text
+from sqlalchemy.orm import Session
 
 from app.core.errors import ErrorCode
 from app.core.settings import Settings, get_settings
@@ -44,7 +48,6 @@ def test_settings_ignores_extra_env_vars_and_excludes_migration_url(
 
     loaded = Settings(_env_file=env_file)  # type: ignore[call-arg]
     assert not hasattr(loaded, "migration_database_url")
-    assert loaded.database_url is not None
     assert loaded.database_url.get_secret_value() == VALID_DB_URL
     assert "pw" not in repr(loaded.database_url)
     assert VALID_SECRET not in repr(loaded.jwt_secret_key)
@@ -117,26 +120,21 @@ def test_pagination_params_bounds() -> None:
         PaginationParams(search="x" * 101)
 
 
-def test_settings_repo_backend_defaults_to_inmemory_and_requires_db_url_for_postgres(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+def test_database_connection_runs_as_maatora_app_on_maatora_test_with_baseline_migration(
+    db_session: Session,
 ) -> None:
-    monkeypatch.delenv("DATABASE_URL", raising=False)
-    monkeypatch.delenv("REPO_BACKEND", raising=False)
-    monkeypatch.delenv("JWT_SECRET_KEY", raising=False)
+    current_user, current_db = db_session.execute(
+        text("SELECT current_user, current_database()")
+    ).one()
+    assert current_user == "maatora_app"
+    assert current_db == "maatora_test"
 
-    env_inmem = tmp_path / "inmem.env"
-    env_inmem.write_text(f"JWT_SECRET_KEY={VALID_SECRET}\n", encoding="utf-8")
-    loaded_inmem = Settings(_env_file=env_inmem)  # type: ignore[call-arg]
-    assert loaded_inmem.repo_backend == "inmemory"
-    assert loaded_inmem.database_url is None
-
-    env_pg_missing = tmp_path / "pg_missing.env"
-    env_pg_missing.write_text(
-        f"REPO_BACKEND=postgres\nJWT_SECRET_KEY={VALID_SECRET}\n",
-        encoding="utf-8",
-    )
-    with pytest.raises(ValidationError, match="DATABASE_URL is required"):
-        Settings(_env_file=env_pg_missing)  # type: ignore[call-arg]
+    version = db_session.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
+    backend_root = Path(__file__).resolve().parents[1]
+    alembic_cfg = Config(str(backend_root / "alembic.ini"))
+    alembic_cfg.set_main_option("script_location", str(backend_root / "alembic"))
+    expected_head = ScriptDirectory.from_config(alembic_cfg).get_current_head()
+    assert version == expected_head
 
 
 def test_openapi_serves_200_with_security_headers_and_error_codes(client: TestClient) -> None:

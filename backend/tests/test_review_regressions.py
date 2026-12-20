@@ -1,423 +1,518 @@
-"""Regression tests for every finding caught in the independent adversarial review."""
+"""Deep-review regression tests covering every security, OpenAPI, DB, and edge-case finding."""
 
-from concurrent.futures import ThreadPoolExecutor
-from datetime import UTC, date, datetime, timedelta
-from decimal import Decimal
+import io
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import text
+from sqlalchemy.exc import DBAPIError
+from sqlalchemy.orm import Session
 
-from app.core.errors import EditConflictError, UnauthenticatedError
-from app.repositories.inmemory import InMemoryStore
-from app.schemas.company_schemas import CompanyCreate, ContractCreate, ContractUpdate
-from app.schemas.driver_schemas import DriverCreate, DriverUpdate
-from app.schemas.installation_schemas import DeviceInstallRequest, DeviceRemoveRequest
-from app.schemas.live_schemas import TelemetryReadingCreate
-from app.schemas.shipment_schemas import (
-    ShipmentCreate,
-    ShipmentTransitionRequest,
-    ShipmentUpdate,
-)
-from app.schemas.stock_schemas import (
-    DeviceCreate,
-    DeviceUpdate,
-    PurchaseCreate,
-    PurchaseUpdate,
-)
-from app.schemas.truck_schemas import TruckCreate, TruckUpdate
-from app.services.container import ServiceContainer
+from app import cli
+from app.actions.file_upload import sanitize_download_filename, sanitize_original_name
+from app.core.auth import create_access_token
+from app.core.errors import AlreadyExistsError, ValidationFailedError
+from app.core.settings import get_settings
+from app.main import BodySizeAndUploadAuthMiddleware, CsrfOriginMiddleware, app
+from app.repositories import auth_repository, company_repository
+from app.schemas.activity_schemas import ActivityEntryCreate
+from app.schemas.company_schemas import CompanyCreate
+from app.schemas.stock_schemas import cairo_today
+from app.services import activity_service, company_service
 
-ORIGIN = {"Origin": "http://localhost:5173"}
+ORIGIN_HEADERS = {"Origin": "http://localhost:5173"}
+VALID_PDF_BYTES = b"%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\n%%EOF\n"
 
 
-def _sign_in(client: TestClient, container: ServiceContainer) -> int:
-    admin = container.auth.create_admin(
-        full_name="Audit Admin",
-        email="audit@maatora.com",
-        password="AuditPassword123!",
+def _login_admin(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> int:
+    monkeypatch.setattr("sys.stdin", io.StringIO("StrongPass123\n"))
+    assert (
+        cli.main(
+            [
+                "create-admin",
+                "--email",
+                "admin@maatora.com",
+                "--full-name",
+                "Omar Riad",
+                "--password-stdin",
+            ]
+        )
+        == 0
     )
     resp = client.post(
         "/api/v1/auth/login",
-        headers=ORIGIN,
-        json={"email": "audit@maatora.com", "password": "AuditPassword123!"},
+        json={"email": "admin@maatora.com", "password": "StrongPass123"},
+        headers=ORIGIN_HEADERS,
     )
     assert resp.status_code == 200
-    return admin.id
+    return int(resp.json()["id"])
 
 
-def test_manual_pydantic_validation_errors_return_422_not_500(
-    client: TestClient, container: ServiceContainer
+def test_openapi_multipart_schemas_and_subscription_contract() -> None:
+    """All 4 multipart routes expose multipart/form-data; SubscriptionResponse matches DB."""
+    schema = app.openapi()
+    for path, method in (
+        ("/api/v1/companies/{company_id}/contracts", "post"),
+        ("/api/v1/companies/{company_id}/contracts/{contract_id}", "patch"),
+        ("/api/v1/purchases", "post"),
+        ("/api/v1/purchases/{purchase_id}", "patch"),
+    ):
+        req_body = schema["paths"][path][method]["requestBody"]
+        assert "multipart/form-data" in req_body["content"]
+
+    sub_props = schema["components"]["schemas"]["SubscriptionResponse"]["properties"]
+    assert {"monthly_amount", "currency", "device_code", "device_model", "truck_plate"} <= set(
+        sub_props.keys()
+    )
+
+
+def test_filename_sanitization_long_names_and_windows_paths() -> None:
+    """Long filenames preserve .pdf within 120 chars; Windows backslashes are stripped."""
+    long_name = ("a" * 150) + ".pdf"
+    safe = sanitize_download_filename(long_name)
+    assert len(safe) <= 120
+    assert safe.endswith(".pdf")
+
+    assert sanitize_download_filename(".pdf", fallback="contract.pdf") == "contract.pdf"
+    assert sanitize_download_filename("   ", fallback="receipt.pdf") == "receipt.pdf"
+    assert sanitize_original_name(r"C:\Users\admin\Desktop\signed.pdf") == "signed.pdf"
+    assert sanitize_original_name("../../etc/passwd") == "passwd"
+
+
+def test_unauthenticated_401_and_bearer_auth_gating(
+    client: TestClient,
+    db_session: Session,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    _sign_in(client, container)
-
-    # Invalid activity-log date range -> 422
-    r_log = client.get("/api/v1/activity-log?from=2026-12-20&to=2026-12-10")
-    assert r_log.status_code == 422
-    assert r_log.json()["error"]["code"] == "VALIDATION_FAILED"
-
-    # Invalid purchase quantity -> 422
-    r_purch = client.post(
+    """Protected routes return 401 when signed out; Bearer auth works only when enabled."""
+    for url in (
+        "/api/v1/companies",
         "/api/v1/purchases",
-        headers=ORIGIN,
-        data={
-            "purchased_on": "2026-02-01",
-            "model": "MT-100",
-            "quantity": "0",
-            "bought_by": "Omar",
-            "received_by": "Mustafa",
+        "/api/v1/devices",
+        "/api/v1/activity-log",
+    ):
+        resp = client.get(url)
+        assert resp.status_code == 401
+        assert resp.json()["error"]["code"] == "UNAUTHENTICATED"
+
+    monkeypatch.setattr("sys.stdin", io.StringIO("StrongPass123\n"))
+    assert (
+        cli.main(
+            [
+                "create-admin",
+                "--email",
+                "bearer@maatora.com",
+                "--full-name",
+                "Bearer Admin",
+                "--password-stdin",
+            ]
+        )
+        == 0
+    )
+    admin = auth_repository.get_admin_by_email(db_session, "bearer@maatora.com")
+    assert admin is not None
+    token, _, _ = create_access_token(admin_id=admin.id)
+
+    # ALLOW_BEARER_AUTH=false (default) rejects Authorization: Bearer.
+    assert (
+        client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {token}"}).status_code
+        == 401
+    )
+
+    # ALLOW_BEARER_AUTH=true accepts Bearer and does NOT emit Set-Cookie.
+    monkeypatch.setenv("ALLOW_BEARER_AUTH", "true")
+    get_settings.cache_clear()
+    ok = client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {token}"})
+    assert ok.status_code == 200
+    assert "set-cookie" not in {k.lower() for k in ok.headers}
+
+
+def test_pdf_download_preserves_sliding_cookie_and_malformed_multipart_returns_422(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """PDF downloads refresh the sliding cookie on same-origin; malformed multipart is 422."""
+    _login_admin(client, monkeypatch)
+    today = cairo_today()
+
+    co = client.post(
+        "/api/v1/companies",
+        json={
+            "name": "Cairo Fresh",
+            "contract_signed_on": "2026-12-01",
+            "contract_starts_on": "2026-12-05",
+            "contact_name": "Hossam",
+            "contact_phone": "01001234567",
+            "contact_email": "h@cairofresh.eg",
+            "contact_address": "Giza",
         },
-    )
-    assert r_purch.status_code == 422
-    assert r_purch.json()["error"]["code"] == "VALIDATION_FAILED"
+        headers=ORIGIN_HEADERS,
+    ).json()
+    cid = co["id"]
 
+    # Contract ends_on < starts_on -> 422.
+    bad_dates = client.post(
+        f"/api/v1/companies/{cid}/contracts",
+        data={
+            "number": "C-BAD",
+            "contractor_name": "Ali",
+            "signed_on": "2026-12-01",
+            "starts_on": "2026-12-10",
+            "ends_on": "2026-12-05",
+        },
+        files={"pdf": ("c.pdf", VALID_PDF_BYTES, "application/pdf")},
+        headers=ORIGIN_HEADERS,
+    )
+    assert bad_dates.status_code == 422
 
-def test_concurrent_activity_logging_never_forks_hash_chain(
-    container: ServiceContainer,
-) -> None:
-    def _worker(idx: int) -> None:
-        container.activity.log(
-            action="test.concurrent",
-            record_type="item",
-            record_id=idx,
-            details={"idx": idx},
-        )
+    # Valid contract with 150-char filename -> download preserves .pdf AND refreshes Set-Cookie.
+    long_pdf_name = ("contract_" * 18) + ".pdf"
+    c_resp = client.post(
+        f"/api/v1/companies/{cid}/contracts",
+        data={
+            "number": "C-OK",
+            "contractor_name": "Ali",
+            "signed_on": "2026-12-01",
+            "starts_on": "2026-12-05",
+        },
+        files={"pdf": (long_pdf_name, VALID_PDF_BYTES, "application/pdf")},
+        headers=ORIGIN_HEADERS,
+    )
+    assert c_resp.status_code == 201
+    contract_id = c_resp.json()["id"]
 
-    with ThreadPoolExecutor(max_workers=8) as pool:
-        list(pool.map(_worker, range(40)))
+    pdf_ok = client.get(
+        f"/api/v1/companies/{cid}/contracts/{contract_id}/pdf",
+        headers={"Sec-Fetch-Site": "same-origin"},
+    )
+    assert pdf_ok.status_code == 200
+    assert "maatora_access_token=" in pdf_ok.headers.get("set-cookie", "")
+    assert pdf_ok.headers["content-disposition"].endswith('.pdf"')
 
-    check = container.activity.verify_log_chain()
-    assert check.ok is True
-    assert check.row_count == 40
+    # Cross-site PDF GET does not refresh the cookie.
+    pdf_cross = client.get(
+        f"/api/v1/companies/{cid}/contracts/{contract_id}/pdf",
+        headers={"Sec-Fetch-Site": "cross-site"},
+    )
+    assert pdf_cross.status_code == 200
+    assert "set-cookie" not in {k.lower() for k in pdf_cross.headers}
 
-
-def test_moved_device_does_not_leak_previous_company_telemetry(
-    container: ServiceContainer,
-) -> None:
-    admin_id = container.auth.create_admin(
-        full_name="Admin", email="a@maatora.com", password="Password123!"
-    ).id
-    c_a = container.companies.create_company(
-        payload=CompanyCreate(
-            name="Company A",
-            contract_signed_on=date(2026, 1, 1),
-            contract_starts_on=date(2026, 1, 1),
-            contact_name="A",
-            contact_phone="01011111111",
-            contact_email="a@co.eg",
-            contact_address="Cairo",
-        ),
-        admin_id=admin_id,
-    ).id
-    c_b = container.companies.create_company(
-        payload=CompanyCreate(
-            name="Company B",
-            contract_signed_on=date(2026, 1, 1),
-            contract_starts_on=date(2026, 1, 1),
-            contact_name="B",
-            contact_phone="01022222222",
-            contact_email="b@co.eg",
-            contact_address="Alex",
-        ),
-        admin_id=admin_id,
-    ).id
-    t_a = container.trucks.create_truck(
-        company_id=c_a, payload=TruckCreate(plate="ا ب 111"), admin_id=admin_id
-    )
-    t_b = container.trucks.create_truck(
-        company_id=c_b, payload=TruckCreate(plate="ج د 222"), admin_id=admin_id
-    )
-    d_b = container.drivers.create_driver(
-        company_id=c_b,
-        payload=DriverCreate(full_name="Driver B", phone="01033333333"),
-        admin_id=admin_id,
-    )
-    purchase = container.stock.create_purchase(
-        payload=PurchaseCreate(
-            purchased_on=date(2026, 1, 1),
-            model="MT-1",
-            quantity=1,
-            bought_by="Omar",
-            received_by="Mustafa",
-        ),
-        receipt_file_id=None,
-        admin_id=admin_id,
-    )
-    dev = container.stock.create_device(
-        payload=DeviceCreate(purchase_id=purchase.id, code="DEV-MOVE", serial_number="SN-MOVE"),
-        admin_id=admin_id,
-    )
-
-    # Install on Company A, emit reading, then remove
-    container.installations.install_device(
-        device_id=dev.id,
-        payload=DeviceInstallRequest(
-            truck_id=t_a.id,
-            installer_name="Tech",
-            installer_phone="01044444444",
-            installed_on=date(2026, 1, 2),
-        ),
-        admin_id=admin_id,
-    )
-    old_reading_ts = datetime.now(UTC) - timedelta(seconds=30)
-    container.live.ingest_reading(
-        TelemetryReadingCreate(
-            device_id=dev.id,
-            recorded_at=old_reading_ts,
-            latitude=Decimal("30.0"),
-            longitude=Decimal("31.0"),
-            temperature_c=Decimal("15.0"),
-            device_status="ok",
-        )
-    )
-    container.installations.remove_device(
-        device_id=dev.id,
-        payload=DeviceRemoveRequest(
-            removed_by_name="Tech",
-            removed_by_phone="01044444444",
-            removed_on=date(2026, 1, 3),
-        ),
-        admin_id=admin_id,
-    )
-
-    # Re-install on Company B (created_at is AFTER old_reading_ts)
-    container.installations.install_device(
-        device_id=dev.id,
-        payload=DeviceInstallRequest(
-            truck_id=t_b.id,
-            installer_name="Tech",
-            installer_phone="01044444444",
-            installed_on=date(2026, 1, 4),
-        ),
-        admin_id=admin_id,
-    )
-    now = datetime.now(UTC)
-    ship_b = container.shipments.create_shipment(
-        payload=ShipmentCreate(
-            status="planned",
-            company_id=c_b,
-            truck_id=t_b.id,
-            driver_id=d_b.id,
-            origin="Alex",
-            destination="Cairo",
-            temp_min_c=Decimal("2.0"),
-            temp_max_c=Decimal("8.0"),
-            planned_start=now,
-            planned_end=now + timedelta(hours=3),
-        ),
-        admin_id=admin_id,
-    )
-    ship_b = container.shipments.transition_shipment(
-        shipment_id=ship_b.id,
-        payload=ShipmentTransitionRequest(to="in_progress", version=ship_b.version),
-        admin_id=admin_id,
-    )
-
-    live_b = container.live.get_shipment_live(shipment_id=ship_b.id, now=now)
-    assert live_b.reading is None
-    assert live_b.is_offline is True
-
-    stats_b = container.activity_stats.get_company_7day_stats(company_id=c_b, now=now)
-    assert stats_b.devices_online == 0
-    assert stats_b.devices_offline == 1
-    assert stats_b.trucks_with_data == 0
-    assert stats_b.readings_out_of_limits == 0
-
-
-def test_stale_version_rejected_on_noop_patch_across_all_entities(
-    container: ServiceContainer,
-) -> None:
-    admin_id = container.auth.create_admin(
-        full_name="Admin", email="v@maatora.com", password="Password123!"
-    ).id
-    cid = container.companies.create_company(
-        payload=CompanyCreate(
-            name="Ver Co",
-            contract_signed_on=date(2026, 1, 1),
-            contract_starts_on=date(2026, 1, 1),
-            contact_name="C",
-            contact_phone="01055555555",
-            contact_email="c@ver.eg",
-            contact_address="Cairo",
-        ),
-        admin_id=admin_id,
-    ).id
-    from uuid import uuid4
-
-    fid = uuid4()
-    container.companies.register_stored_file(
-        file_id=fid,
-        original_name="c.pdf",
-        content_type="application/pdf",
-        size_bytes=10,
-        admin_id=admin_id,
-    )
-    contract = container.companies.create_contract(
-        company_id=cid,
-        payload=ContractCreate(
-            number="C-1",
-            contractor_name="M",
-            signed_on=date(2026, 1, 1),
-            starts_on=date(2026, 1, 1),
-        ),
-        pdf_file_id=fid,
-        admin_id=admin_id,
-    )
-    truck = container.trucks.create_truck(
-        company_id=cid, payload=TruckCreate(plate="س ص 12"), admin_id=admin_id
-    )
-    driver = container.drivers.create_driver(
-        company_id=cid,
-        payload=DriverCreate(full_name="Driver V", phone="01066666666"),
-        admin_id=admin_id,
-    )
-    purchase = container.stock.create_purchase(
-        payload=PurchaseCreate(
-            purchased_on=date(2026, 1, 1),
-            model="MT-V",
-            quantity=2,
-            bought_by="O",
-            received_by="M",
-        ),
-        receipt_file_id=None,
-        admin_id=admin_id,
-    )
-    device = container.stock.create_device(
-        payload=DeviceCreate(purchase_id=purchase.id, code="D-V", serial_number="S-V"),
-        admin_id=admin_id,
-    )
-    shipment = container.shipments.create_shipment(
-        payload=ShipmentCreate(status="draft", company_id=cid), admin_id=admin_id
-    )
-
-    with pytest.raises(EditConflictError):
-        container.companies.update_contract(
-            company_id=cid,
-            contract_id=contract.id,
-            payload=ContractUpdate(version=99),
-            admin_id=admin_id,
-        )
-    with pytest.raises(EditConflictError):
-        container.trucks.update_truck(
-            company_id=cid,
-            truck_id=truck.id,
-            payload=TruckUpdate(version=99),
-            admin_id=admin_id,
-        )
-    with pytest.raises(EditConflictError):
-        container.drivers.update_driver(
-            company_id=cid,
-            driver_id=driver.id,
-            payload=DriverUpdate(version=99),
-            admin_id=admin_id,
-        )
-    with pytest.raises(EditConflictError):
-        container.stock.update_purchase(
-            purchase_id=purchase.id,
-            payload=PurchaseUpdate(version=99),
-            admin_id=admin_id,
-        )
-    with pytest.raises(EditConflictError):
-        container.stock.update_device(
-            device_id=device.id,
-            payload=DeviceUpdate(version=99),
-            admin_id=admin_id,
-        )
-    with pytest.raises(EditConflictError):
-        container.shipments.update_shipment(
-            shipment_id=shipment.id,
-            payload=ShipmentUpdate(version=99),
-            admin_id=admin_id,
-        )
-
-
-def test_multipart_extra_fields_empty_optionals_orphan_cleanup_nul_and_logout(
-    client: TestClient, store: InMemoryStore, container: ServiceContainer
-) -> None:
-    _sign_in(client, container)
-
-    # Empty optional strings in multipart purchase succeed
-    r_ok = client.post(
+    # Malformed multipart boundary returns 422 VALIDATION_FAILED (never 400 INTERNAL_ERROR).
+    malformed = client.post(
         "/api/v1/purchases",
-        headers=ORIGIN,
-        data={
-            "purchased_on": "2026-02-01",
-            "model": "MT-EMPTY",
-            "quantity": "1",
-            "bought_by": "Omar",
-            "received_by": "Mustafa",
-            "supplier": "",
-            "total_cost": "",
+        content=b"--broken-multipart",
+        headers={
+            **ORIGIN_HEADERS,
+            "Content-Type": "multipart/form-data",
         },
     )
-    assert r_ok.status_code == 201
-    assert r_ok.json()["supplier"] is None
-    assert r_ok.json()["total_cost"] is None
+    assert malformed.status_code == 422
+    assert malformed.json()["error"]["code"] == "VALIDATION_FAILED"
 
-    # Unexpected extra multipart field returns 422
-    r_extra = client.post(
+    # Empty browser <input type="file"> part (filename="", octet-stream, 0 bytes) succeeds!
+    empty_file_resp = client.post(
         "/api/v1/purchases",
-        headers=ORIGIN,
         data={
-            "purchased_on": "2026-02-01",
-            "model": "MT-EXTRA",
-            "quantity": "1",
+            "purchased_on": today.isoformat(),
+            "model": "MT-EmptyFile",
+            "quantity": "2",
             "bought_by": "Omar",
-            "received_by": "Mustafa",
-            "unexpected_field": "boom",
+            "received_by": "Ali",
         },
+        files={"receipt": ("", b"", "application/octet-stream")},
+        headers=ORIGIN_HEADERS,
     )
-    assert r_extra.status_code == 422
-
-    # Contract upload to nonexistent company cleans up stored_files (zero orphans)
-    r_404 = client.post(
-        "/api/v1/companies/99999/contracts",
-        headers=ORIGIN,
-        data={
-            "number": "ORPHAN-1",
-            "contractor_name": "M",
-            "signed_on": "2026-01-01",
-            "starts_on": "2026-01-01",
-            "ends_on": "",
-        },
-        files={"pdf": ("c.pdf", b"%PDF-1.4\n%%EOF\n", "application/pdf")},
-    )
-    assert r_404.status_code == 404
-    assert len(store.stored_files) == 0
-
-    # NUL byte in search query returns 422
-    r_nul = client.get("/api/v1/companies?search=abc%00def")
-    assert r_nul.status_code == 422
-
-    # Logout emits only deletion Set-Cookie (no fresh JWT minted)
-    r_out = client.post("/api/v1/auth/logout", headers=ORIGIN)
-    assert r_out.status_code == 204
-    set_cookies = r_out.headers.get_list("set-cookie")
-    assert len(set_cookies) == 1
-    assert 'maatora_access_token=""' in set_cookies[0] or "Max-Age=0" in set_cookies[0]
+    assert empty_file_resp.status_code == 201
+    assert empty_file_resp.json()["receipt_file_id"] is None
 
 
-def test_unknown_email_lockout_resets_counter_after_expiry(
-    container: ServiceContainer,
+def test_purchase_patch_orphan_cleanup_clear_optionals_and_device_edge_cases(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    t0 = datetime.now(UTC) - timedelta(minutes=20)
-    for i in range(5):
-        with pytest.raises(UnauthenticatedError):
-            container.auth.login(
-                email="ghost@maatora.com",
-                password="WrongPassword1!",
-                now=t0 + timedelta(seconds=i),
-            )
-    attempt_locked = container.repos.admins.get_sign_in_attempt("ghost@maatora.com")
-    assert attempt_locked is not None and attempt_locked.locked_until is not None
+    """PATCH orphan cleanup on 409, clearing optionals, receipt refresh, transition guards."""
+    _login_admin(client, monkeypatch)
+    today = cairo_today()
+    upload_dir: Path = get_settings().upload_dir
 
-    # After 16 minutes lockout expired -> 1 failure should set failed_count=1, NOT re-lock
-    with pytest.raises(UnauthenticatedError):
-        container.auth.login(
-            email="ghost@maatora.com",
-            password="WrongPassword1!",
-            now=t0 + timedelta(minutes=16),
+    p_resp = client.post(
+        "/api/v1/purchases",
+        data={
+            "purchased_on": (today - timedelta(days=5)).isoformat(),
+            "model": "MT-100%_Edge",
+            "quantity": "2",
+            "bought_by": "Omar",
+            "received_by": "Ali",
+            "supplier": "Initial Supplier",
+            "total_cost": "500.00",
+        },
+        files={"receipt": ("r1.pdf", VALID_PDF_BYTES, "application/pdf")},
+        headers=ORIGIN_HEADERS,
+    )
+    assert p_resp.status_code == 201
+    pid = p_resp.json()["id"]
+
+    # Receipt download refreshes sliding cookie.
+    rcpt = client.get(f"/api/v1/purchases/{pid}/receipt", headers={"Sec-Fetch-Site": "same-origin"})
+    assert rcpt.status_code == 200
+    assert "maatora_access_token=" in rcpt.headers.get("set-cookie", "")
+
+    # Clear optional supplier and total_cost via "" and keep version updated (1 -> 2).
+    cleared = client.patch(
+        f"/api/v1/purchases/{pid}",
+        data={"version": "1", "supplier": "", "total_cost": ""},
+        files={"receipt": ("", b"", "application/octet-stream")},
+        headers=ORIGIN_HEADERS,
+    )
+    assert cleared.status_code == 200
+    assert cleared.json()["supplier"] is None
+    assert cleared.json()["total_cost"] is None
+    assert cleared.json()["version"] == 2
+
+    # Stale version (1) with replacement PDF returns 409 EDIT_CONFLICT and removes orphan file.
+    files_before = set(upload_dir.iterdir())
+    stale_patch = client.patch(
+        f"/api/v1/purchases/{pid}",
+        data={"version": "1", "supplier": "Stale"},
+        files={"receipt": ("orphan.pdf", VALID_PDF_BYTES, "application/pdf")},
+        headers=ORIGIN_HEADERS,
+    )
+    assert stale_patch.status_code == 409
+    assert stale_patch.json()["error"]["code"] == "EDIT_CONFLICT"
+    assert set(upload_dir.iterdir()) == files_before
+
+    # .docx MIME type and 0-byte PDF are rejected with 422 NOT_A_PDF.
+    for fname, content, ctype in (
+        (
+            "doc.docx",
+            b"PK\x03\x04...",
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        ),
+        ("empty.pdf", b"", "application/pdf"),
+    ):
+        bad = client.patch(
+            f"/api/v1/purchases/{pid}",
+            data={"version": "2"},
+            files={"receipt": (fname, content, ctype)},
+            headers=ORIGIN_HEADERS,
         )
-    attempt_after = container.repos.admins.get_sign_in_attempt("ghost@maatora.com")
-    assert attempt_after is not None
-    assert attempt_after.failed_count == 1
-    assert attempt_after.locked_until is None
+        assert bad.status_code == 422
+        assert bad.json()["error"]["code"] == "NOT_A_PDF"
+
+    # Search purchases with literal %_ matches MT-100%_Edge cleanly.
+    assert client.get("/api/v1/purchases", params={"search": "100%_Edge"}).json()["total"] == 1
+    assert client.get(f"/api/v1/purchases/{pid}").status_code == 200
+
+    # Register device and test invalid state transitions & fault_on < purchased_on.
+    dev = client.post(
+        "/api/v1/devices",
+        json={"purchase_id": pid, "code": "DEV-100%_A", "serial_number": "SN-EDGE-1"},
+        headers=ORIGIN_HEADERS,
+    ).json()
+    did = dev["id"]
+    assert client.get(f"/api/v1/devices/{did}").status_code == 200
+    assert client.get("/api/v1/devices", params={"search": "100%_A"}).json()["total"] == 1
+
+    # mark-repaired / restore on in_stock -> 409 INVALID_TRANSITION.
+    assert (
+        client.post(f"/api/v1/devices/{did}/mark-repaired", headers=ORIGIN_HEADERS).status_code
+        == 409
+    )
+    assert client.post(f"/api/v1/devices/{did}/restore", headers=ORIGIN_HEADERS).status_code == 409
+
+    # fault_on before purchased_on -> 422 VALIDATION_FAILED.
+    too_early = client.post(
+        f"/api/v1/devices/{did}/mark-fault",
+        json={"fault_on": (today - timedelta(days=20)).isoformat(), "fault_note": "Early"},
+        headers=ORIGIN_HEADERS,
+    )
+    assert too_early.status_code == 422
+
+
+def test_activity_log_extreme_dates_dst_field_loc_and_sign_out(
+    client: TestClient,
+    db_session: Session,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Extreme dates return 422 with field loc (never 500), Cairo DST works, sign-out logged."""
+    admin_id = _login_admin(client, monkeypatch)
+
+    # Extreme dates return 422 with exact field-level loc (not 500 OverflowError).
+    for param, value in (("to", "9999-12-31"), ("from", "0001-01-01"), ("from", "not-a-date")):
+        r = client.get("/api/v1/activity-log", params={param: value})
+        assert r.status_code == 422
+        assert r.json()["error"]["code"] == "VALIDATION_FAILED"
+        assert r.json()["error"]["details"][0]["loc"] == ["query", param]
+
+    # Cairo DST transition day (2026-04-24) and aware ISO-8601 filtering.
+    dst_ts = datetime(2026, 4, 24, 10, 0, 0, tzinfo=UTC)
+    activity_service.record_activity(
+        db_session,
+        ActivityEntryCreate(
+            action="truck.created",
+            record_type="truck",
+            record_id="dst-1",
+            admin_id=admin_id,
+            details={},
+        ),
+        occurred_at=dst_ts,
+    )
+    db_session.commit()
+
+    dst_resp = client.get(
+        "/api/v1/activity-log",
+        params={"action": "truck.created", "from": "2026-04-24", "to": "2026-04-24"},
+    )
+    assert dst_resp.status_code == 200
+    assert [item["record_id"] for item in dst_resp.json()["items"]] == ["dst-1"]
+
+    iso_resp = client.get(
+        "/api/v1/activity-log",
+        params={
+            "action": "truck.created",
+            "from": "2026-04-24T09:59:00Z",
+            "to": "2026-04-24T10:01:00Z",
+        },
+    )
+    assert iso_resp.status_code == 200
+    assert len(iso_resp.json()["items"]) == 1
+
+    # Sign out and sign back in -> auth.signed_out appears in GET /api/v1/activity-log.
+    assert client.post("/api/v1/auth/logout", headers=ORIGIN_HEADERS).status_code == 204
+    assert (
+        client.post(
+            "/api/v1/auth/login",
+            json={"email": "admin@maatora.com", "password": "StrongPass123"},
+            headers=ORIGIN_HEADERS,
+        ).status_code
+        == 200
+    )
+    signed_out = client.get("/api/v1/activity-log", params={"action": "auth.signed_out"}).json()
+    assert signed_out["total"] == 1
+
+
+def test_service_rollback_keeps_session_reusable_and_check_violation_is_422(
+    db_session: Session,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Failing service rolls back cleanly; DB CheckViolation translates to ValidationFailedError."""
+    monkeypatch.setattr("sys.stdin", io.StringIO("StrongPass123\n"))
+    assert (
+        cli.main(
+            [
+                "create-admin",
+                "--email",
+                "svc@maatora.com",
+                "--full-name",
+                "Svc Admin",
+                "--password-stdin",
+            ]
+        )
+        == 0
+    )
+    admin = auth_repository.get_admin_by_email(db_session, "svc@maatora.com")
+    assert admin is not None
+
+    payload = CompanyCreate(
+        name="Unique Co",
+        contract_signed_on=cairo_today(),
+        contract_starts_on=cairo_today(),
+        contact_name="Nadia",
+        contact_phone="01001234567",
+        contact_email="n@unique.eg",
+        contact_address="Alexandria",
+    )
+    first = company_service.create_company(db_session, payload=payload, admin_id=admin.id)
+
+    # Duplicate raises AlreadyExistsError and rolls back db_session cleanly.
+    with pytest.raises(AlreadyExistsError):
+        company_service.create_company(db_session, payload=payload, admin_id=admin.id)
+
+    # Same db_session immediately works for the next query/mutation without manual rollback.
+    fetched = company_service.get_company(db_session, company_id=first.id)
+    assert fetched.name == "Unique Co"
+
+    # Direct repository CheckViolation translates to 422 ValidationFailedError.
+    with pytest.raises(ValidationFailedError):
+        company_repository.create_company(
+            db_session,
+            name="",  # violates companies_name_check
+            contract_signed_on=cairo_today(),
+            contract_starts_on=cairo_today(),
+            contact_name="Nadia",
+            contact_phone="+201001234567",
+            contact_email="bad@unique.eg",
+            contact_address="Alexandria",
+            is_active=True,
+        )
+    db_session.rollback()
+
+
+@pytest.mark.anyio
+async def test_asgi_split_cookie_frames_and_duplicate_origin_rejection() -> None:
+    """HTTP/2 split Cookie headers pass upload pre-auth; duplicate Origin headers get 403."""
+    import re
+
+    reached = False
+
+    async def dummy_app(_scope: object, _receive: object, send: object) -> None:
+        nonlocal reached
+        reached = True
+        await send({"type": "http.response.start", "status": 200, "headers": []})  # type: ignore[operator]
+        await send({"type": "http.response.body", "body": b"ok"})  # type: ignore[operator]
+
+    # 1. Split Cookie headers (RFC 9113) pass BodySizeAndUploadAuthMiddleware.
+    upload_mw = BodySizeAndUploadAuthMiddleware(
+        dummy_app, upload_routes=(("POST", re.compile(r"^/api/v1/purchases$")),)
+    )
+    statuses: list[int] = []
+
+    async def capture_send(msg: dict[str, object]) -> None:
+        if msg["type"] == "http.response.start":
+            statuses.append(int(str(msg["status"])))
+
+    async def empty_receive() -> dict[str, object]:
+        return {"type": "http.request", "body": b"", "more_body": False}
+
+    split_scope = {
+        "type": "http",
+        "method": "POST",
+        "path": "/api/v1/purchases",
+        "headers": [
+            (b"cookie", b"other=1"),
+            (b"cookie", b"maatora_access_token=abc.def.ghi"),
+        ],
+    }
+    await upload_mw(split_scope, empty_receive, capture_send)  # type: ignore[arg-type]
+    assert reached is True
+    assert statuses == [200]
+
+    # 2. Duplicate Origin headers are rejected with 403 BAD_ORIGIN.
+    csrf_mw = CsrfOriginMiddleware(dummy_app)
+    csrf_statuses: list[int] = []
+
+    async def capture_csrf(msg: dict[str, object]) -> None:
+        if msg["type"] == "http.response.start":
+            csrf_statuses.append(int(str(msg["status"])))
+
+    dup_origin_scope = {
+        "type": "http",
+        "method": "POST",
+        "path": "/api/v1/auth/login",
+        "headers": [
+            (b"origin", b"http://localhost:5173"),
+            (b"origin", b"https://evil.example"),
+        ],
+    }
+    await csrf_mw(dup_origin_scope, empty_receive, capture_csrf)  # type: ignore[arg-type]
+    assert csrf_statuses == [403]
+
+
+def test_alembic_version_is_read_only_for_maatora_app(db_session: Session) -> None:
+    """maatora_app can SELECT alembic_version but cannot mutate or delete it."""
+    assert db_session.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
+    with pytest.raises(DBAPIError):
+        db_session.execute(text("DELETE FROM alembic_version"))
+    db_session.rollback()

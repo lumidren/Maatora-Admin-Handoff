@@ -45,6 +45,20 @@ _ALLOWED_CORE_BY_LAYER: dict[str, frozenset[str]] = {
             "app.core.database",
         }
     ),
+    "schemas": frozenset(
+        {
+            "app.core.errors",
+        }
+    ),
+    "core": frozenset(
+        {
+            "app.core.auth",
+            "app.core.database",
+            "app.core.errors",
+            "app.core.logging",
+            "app.core.settings",
+        }
+    ),
     "main": frozenset(
         {
             "app.core.auth",
@@ -62,6 +76,8 @@ _ALLOWED_APP_PREFIXES_BY_LAYER: dict[str, tuple[str, ...]] = {
     "services": ("app.services", "app.repositories", "app.schemas", "app.core"),
     "repositories": ("app.repositories", "app.models", "app.schemas", "app.core"),
     "models": ("app.models", "app.core"),
+    "schemas": ("app.schemas", "app.core"),
+    "core": ("app.core",),
     "main": ("app.main", "app.actions", "app.services", "app.schemas", "app.core"),
 }
 
@@ -69,6 +85,8 @@ _FORBIDDEN_EXTERNAL_BY_LAYER: dict[str, frozenset[str]] = {
     "services": frozenset({"fastapi", "starlette"}),
     "repositories": frozenset({"fastapi", "starlette"}),
     "models": frozenset({"fastapi", "starlette"}),
+    "schemas": frozenset({"fastapi", "starlette"}),
+    "core": frozenset({"fastapi", "starlette"}),
 }
 
 
@@ -83,7 +101,7 @@ def _classify_layer(rel_path: Path) -> str | None:
             return "cli"
         return None
     top_dir = parts[0]
-    if top_dir in {"actions", "services", "repositories", "models"}:
+    if top_dir in {"actions", "services", "repositories", "models", "schemas", "core"}:
         return top_dir
     return None
 
