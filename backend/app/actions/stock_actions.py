@@ -1,17 +1,17 @@
 """Device stock, purchases, installations, and company alerts HTTP endpoints (P007, P009, P014)."""
 
 from datetime import date
-from decimal import Decimal
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, File, Form, Path, Query, UploadFile
+from fastapi import APIRouter, File, Form, Path, Query, Request, UploadFile
 from fastapi.responses import FileResponse
 
-from app.actions.deps import ContainerDep, CurrentAdminDep
+from app.actions.deps import ContainerDep, CurrentAdminDep, validate_search_query
 from app.actions.file_upload import (
     build_pdf_file_response,
     delete_stored_file_quietly,
+    reject_unexpected_form_fields,
     validate_and_stream_pdf,
 )
 from app.core.errors import NotFoundError
@@ -35,6 +35,18 @@ from app.schemas.stock_schemas import (
 )
 
 router = APIRouter(prefix="/api/v1", tags=["stock-devices-alerts"])
+_PURCHASE_FORM_KEYS = frozenset(
+    {
+        "purchased_on",
+        "model",
+        "quantity",
+        "bought_by",
+        "received_by",
+        "supplier",
+        "total_cost",
+        "receipt",
+    }
+)
 
 
 # ---- Purchases (P009) ----
@@ -42,6 +54,7 @@ router = APIRouter(prefix="/api/v1", tags=["stock-devices-alerts"])
 
 @router.post("/purchases", response_model=PurchaseResponse, status_code=201)
 async def create_purchase(
+    request: Request,
     current: CurrentAdminDep,
     container: ContainerDep,
     purchased_on: Annotated[date, Form()],
@@ -50,38 +63,50 @@ async def create_purchase(
     bought_by: Annotated[str, Form()],
     received_by: Annotated[str, Form()],
     supplier: Annotated[str | None, Form()] = None,
-    total_cost: Annotated[Decimal | None, Form()] = None,
+    total_cost: Annotated[str | None, Form()] = None,
     receipt: Annotated[UploadFile | None, File()] = None,
 ) -> PurchaseResponse:
-    payload = PurchaseCreate(
-        purchased_on=purchased_on,
-        model=model,
-        quantity=quantity,
-        bought_by=bought_by,
-        received_by=received_by,
-        supplier=supplier,
-        total_cost=total_cost,
+    form = await request.form()
+    reject_unexpected_form_fields(form.keys(), allowed_keys=_PURCHASE_FORM_KEYS)
+    normalized_supplier = None if supplier is None or supplier.strip() == "" else supplier
+    normalized_cost = None if total_cost is None or total_cost.strip() == "" else total_cost
+    payload = PurchaseCreate.model_validate(
+        {
+            "purchased_on": purchased_on,
+            "model": model,
+            "quantity": quantity,
+            "bought_by": bought_by,
+            "received_by": received_by,
+            "supplier": normalized_supplier,
+            "total_cost": normalized_cost,
+        }
     )
     receipt_file_id: UUID | None = None
     uploaded_path = None
-    if receipt is not None:
+    registered_file = False
+    has_receipt = receipt is not None and bool((receipt.filename or "").strip())
+    if has_receipt and receipt is not None:
         uploaded = await validate_and_stream_pdf(receipt)
         uploaded_path = uploaded.disk_path
-        container.companies.register_stored_file(
-            file_id=uploaded.file_id,
-            original_name=uploaded.original_name,
-            content_type=uploaded.content_type,
-            size_bytes=uploaded.size_bytes,
-            admin_id=current.admin.id,
-        )
         receipt_file_id = uploaded.file_id
     try:
+        if receipt_file_id is not None and has_receipt and receipt is not None:
+            container.companies.register_stored_file(
+                file_id=receipt_file_id,
+                original_name=uploaded.original_name,
+                content_type=uploaded.content_type,
+                size_bytes=uploaded.size_bytes,
+                admin_id=current.admin.id,
+            )
+            registered_file = True
         return container.stock.create_purchase(
             payload=payload,
             receipt_file_id=receipt_file_id,
             admin_id=current.admin.id,
         )
     except Exception:
+        if registered_file and receipt_file_id is not None:
+            container.companies.delete_stored_file(receipt_file_id)
         if uploaded_path is not None:
             delete_stored_file_quietly(uploaded_path)
         raise
@@ -95,7 +120,9 @@ def list_purchases(
     page: int = Query(default=1, ge=1, le=100_000),
     page_size: int = Query(default=25, ge=1, le=100),
 ) -> PaginatedResponse[PurchaseResponse]:
-    return container.stock.list_purchases(search=search, page=page, page_size=page_size)
+    return container.stock.list_purchases(
+        search=validate_search_query(search), page=page, page_size=page_size
+    )
 
 
 @router.patch("/purchases/{purchase_id}", response_model=PurchaseResponse)
@@ -151,7 +178,7 @@ def list_devices(
     return container.stock.list_devices(
         status=status,
         include_archived=include_archived,
-        search=search,
+        search=validate_search_query(search),
         page=page,
         page_size=page_size,
     )

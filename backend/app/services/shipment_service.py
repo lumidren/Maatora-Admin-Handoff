@@ -3,7 +3,12 @@
 from datetime import UTC, datetime
 from typing import Any
 
-from app.core.errors import InvalidTransitionError, NotFoundError, ValidationFailedError
+from app.core.errors import (
+    EditConflictError,
+    InvalidTransitionError,
+    NotFoundError,
+    ValidationFailedError,
+)
 from app.repositories.protocols import (
     CompanyRepository,
     DriverRepository,
@@ -196,6 +201,8 @@ class ShipmentService:
         existing = self._shipment_repo.get_by_id(shipment_id)
         if existing is None:
             raise NotFoundError("Shipment not found")
+        if existing.version != payload.version:
+            raise EditConflictError()
         if existing.status in {"completed", "cancelled"}:
             raise InvalidTransitionError("Completed or cancelled shipments cannot be edited")
 

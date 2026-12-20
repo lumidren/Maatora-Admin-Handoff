@@ -3,13 +3,14 @@
 from datetime import date
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, File, Form, Path, Query, UploadFile
+from fastapi import APIRouter, File, Form, Path, Query, Request, UploadFile
 from fastapi.responses import FileResponse
 
-from app.actions.deps import ContainerDep, CurrentAdminDep
+from app.actions.deps import ContainerDep, CurrentAdminDep, validate_search_query
 from app.actions.file_upload import (
     build_pdf_file_response,
     delete_stored_file_quietly,
+    reject_unexpected_form_fields,
     validate_and_stream_pdf,
 )
 from app.schemas.base import MAX_BIGINT, PaginatedResponse
@@ -25,6 +26,9 @@ from app.schemas.company_schemas import (
 )
 
 router = APIRouter(prefix="/api/v1/companies", tags=["companies"])
+_CONTRACT_FORM_KEYS = frozenset(
+    {"number", "contractor_name", "signed_on", "starts_on", "ends_on", "pdf"}
+)
 
 
 @router.post("", response_model=CompanyResponse, status_code=201)
@@ -46,7 +50,7 @@ def list_companies(
     page_size: int = Query(default=25, ge=1, le=100),
 ) -> PaginatedResponse[CompanyListItemResponse]:
     return container.companies.list_companies(
-        search=search,
+        search=validate_search_query(search),
         status=None if status == "all" else status,
         page=page,
         page_size=page_size,
@@ -76,6 +80,7 @@ def update_company(
 
 @router.post("/{company_id}/contracts", response_model=ContractResponse, status_code=201)
 async def upload_contract(
+    request: Request,
     current: CurrentAdminDep,
     container: ContainerDep,
     company_id: Annotated[int, Path(ge=1, le=MAX_BIGINT)],
@@ -84,16 +89,22 @@ async def upload_contract(
     signed_on: Annotated[date, Form()],
     starts_on: Annotated[date, Form()],
     pdf: Annotated[UploadFile, File()],
-    ends_on: Annotated[date | None, Form()] = None,
+    ends_on: Annotated[str | None, Form()] = None,
 ) -> ContractResponse:
-    payload = ContractCreate(
-        number=number,
-        contractor_name=contractor_name,
-        signed_on=signed_on,
-        starts_on=starts_on,
-        ends_on=ends_on,
+    form = await request.form()
+    reject_unexpected_form_fields(form.keys(), allowed_keys=_CONTRACT_FORM_KEYS)
+    normalized_ends_on = None if ends_on is None or ends_on.strip() == "" else ends_on
+    payload = ContractCreate.model_validate(
+        {
+            "number": number,
+            "contractor_name": contractor_name,
+            "signed_on": signed_on,
+            "starts_on": starts_on,
+            "ends_on": normalized_ends_on,
+        }
     )
     uploaded = await validate_and_stream_pdf(pdf)
+    registered_file = False
     try:
         container.companies.register_stored_file(
             file_id=uploaded.file_id,
@@ -102,6 +113,7 @@ async def upload_contract(
             size_bytes=uploaded.size_bytes,
             admin_id=current.admin.id,
         )
+        registered_file = True
         return container.companies.create_contract(
             company_id=company_id,
             payload=payload,
@@ -109,6 +121,8 @@ async def upload_contract(
             admin_id=current.admin.id,
         )
     except Exception:
+        if registered_file:
+            container.companies.delete_stored_file(uploaded.file_id)
         delete_stored_file_quietly(uploaded.disk_path)
         raise
 

@@ -69,6 +69,10 @@ def _resolve_container(
     session = get_session_factory()()
     try:
         yield ServiceContainer.postgres(session)
+        session.commit()
+    except Exception:
+        session.rollback()
+        raise
     finally:
         session.close()
 

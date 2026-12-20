@@ -6,6 +6,7 @@ from typing import Any
 from app.core.errors import (
     ConfirmRequiredError,
     DeviceInstalledError,
+    EditConflictError,
     InvalidTransitionError,
     NotFoundError,
 )
@@ -118,6 +119,8 @@ class TruckService:
         existing = self._truck_repo.get_by_id(company_id=company_id, truck_id=truck_id)
         if existing is None:
             raise NotFoundError("Truck not found")
+        if existing.version != payload.version:
+            raise EditConflictError()
         fields = payload.model_fields_set - {"version"}
         updates: dict[str, Any] = {f: getattr(payload, f) for f in fields}
         before = {f: getattr(existing, f) for f in updates}

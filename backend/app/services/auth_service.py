@@ -109,21 +109,20 @@ class AuthService:
             verify_dummy_password(password)
             raise UnauthenticatedError("Invalid email or password")
 
+        base_count = (
+            0
+            if attempt is None
+            or (attempt.locked_until is not None and attempt.locked_until <= current)
+            else attempt.failed_count
+        )
+
         admin = self._admin_repo.get_by_email(clean_email)
         if admin is None or not admin.is_active:
             verify_dummy_password(password)
-            self._record_failure(
-                clean_email, attempt_count=attempt.failed_count if attempt else 0, now=current
-            )
+            self._record_failure(clean_email, attempt_count=base_count, now=current)
             raise UnauthenticatedError("Invalid email or password")
 
         if not verify_password(password, admin.password_hash):
-            base_count = (
-                0
-                if attempt is None
-                or (attempt.locked_until is not None and attempt.locked_until <= current)
-                else attempt.failed_count
-            )
             self._record_failure(clean_email, attempt_count=base_count, now=current)
             raise UnauthenticatedError("Invalid email or password")
 

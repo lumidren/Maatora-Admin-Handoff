@@ -5,7 +5,7 @@ import json
 from datetime import UTC, datetime
 from typing import Any
 
-from app.repositories.protocols import ActivityRepository, AdminRepository, CompanyRepository
+from app.repositories.protocols import ActivityRepository, AdminRepository
 from app.schemas.activity_schemas import (
     ActivityEntryCreate,
     ActivityLogItem,
@@ -55,11 +55,9 @@ class ActivityService:
         self,
         activity_repo: ActivityRepository,
         admin_repo: AdminRepository,
-        company_repo: CompanyRepository,
     ) -> None:
         self._activity_repo = activity_repo
         self._admin_repo = admin_repo
-        self._company_repo = company_repo
 
     def log(
         self,
@@ -81,23 +79,20 @@ class ActivityService:
             details=details or {},
         )
         ts = (occurred_at or datetime.now(UTC)).astimezone(UTC)
-        latest = self._activity_repo.get_latest()
-        prev_hash = latest.hash if latest is not None else GENESIS_HASH
-        entry_hash = compute_entry_hash(
-            occurred_at=ts,
-            admin_id=entry.admin_id,
-            action=entry.action,
-            record_type=entry.record_type,
-            record_id=entry.record_id,
-            company_id=entry.company_id,
-            details=entry.details,
-            prev_hash=prev_hash,
-        )
-        return self._activity_repo.append(
+        return self._activity_repo.append_chained(
             entry=entry,
             occurred_at=ts,
-            prev_hash=prev_hash,
-            entry_hash=entry_hash,
+            genesis_hash=GENESIS_HASH,
+            compute_hash=lambda prev_hash: compute_entry_hash(
+                occurred_at=ts,
+                admin_id=entry.admin_id,
+                action=entry.action,
+                record_type=entry.record_type,
+                record_id=entry.record_id,
+                company_id=entry.company_id,
+                details=entry.details,
+                prev_hash=prev_hash,
+            ),
         )
 
     def verify_log_chain(self) -> ChainCheckResult:

@@ -8,6 +8,7 @@ from app.schemas.activity_schemas import (
     ActivityLogQuery,
     ChainCheckResult,
 )
+from app.schemas.base import MAX_BIGINT
 
 router = APIRouter(prefix="/api/v1/activity-log", tags=["activity-log"])
 
@@ -16,9 +17,9 @@ router = APIRouter(prefix="/api/v1/activity-log", tags=["activity-log"])
 def list_activity_log(
     _current: CurrentAdminDep,
     container: ContainerDep,
-    admin_id: int | None = Query(default=None, ge=1),
+    admin_id: int | None = Query(default=None, ge=1, le=MAX_BIGINT),
     action: str | None = Query(default=None, max_length=100),
-    company_id: int | None = Query(default=None, ge=1),
+    company_id: int | None = Query(default=None, ge=1, le=MAX_BIGINT),
     from_param: str | None = Query(default=None, alias="from"),
     to_param: str | None = Query(default=None, alias="to"),
     page: int = Query(default=1, ge=1, le=100_000),

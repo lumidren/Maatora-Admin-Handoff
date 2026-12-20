@@ -97,7 +97,7 @@ class ServiceContainer:
 
     @classmethod
     def from_repos(cls, repos: RepositoryBundle) -> "ServiceContainer":
-        activity_svc = ActivityService(repos.activity, repos.admins, repos.companies)
+        activity_svc = ActivityService(repos.activity, repos.admins)
         auth_svc = AuthService(repos.admins, activity_svc)
         company_svc = CompanyService(repos.companies, activity_svc)
         truck_svc = TruckService(

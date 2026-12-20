@@ -1,6 +1,6 @@
 """Repository Protocol interfaces for Dependency Injection (in-memory & Postgres)."""
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from datetime import date, datetime
 from decimal import Decimal
 from typing import Any, Protocol, runtime_checkable
@@ -75,15 +75,14 @@ class AdminRepository(Protocol):
 class ActivityRepository(Protocol):
     """Persistence contract for the append-only hash-chained activity_log."""
 
-    def append(
+    def append_chained(
         self,
         *,
         entry: ActivityEntryCreate,
         occurred_at: datetime,
-        prev_hash: str,
-        entry_hash: str,
+        genesis_hash: str,
+        compute_hash: Callable[[str], str],
     ) -> ActivityLogRecord: ...
-    def get_latest(self) -> ActivityLogRecord | None: ...
     def list_all_ordered(self) -> list[ActivityLogRecord]: ...
     def query(
         self,
@@ -141,6 +140,7 @@ class CompanyRepository(Protocol):
         uploaded_at: datetime,
     ) -> StoredFileRecord: ...
     def get_stored_file(self, file_id: UUID) -> StoredFileRecord | None: ...
+    def delete_stored_file(self, file_id: UUID) -> None: ...
 
     # Contracts
     def create_contract(
@@ -476,7 +476,9 @@ class TelemetryRepository(Protocol):
     """Persistence contract for telemetry readings and 7-day company activity stats."""
 
     def add_reading(self, payload: TelemetryReadingCreate) -> LiveTelemetryPayload: ...
-    def get_latest_reading(self, device_id: int) -> LiveTelemetryPayload | None: ...
+    def get_latest_reading(
+        self, device_id: int, *, since: datetime | None = None
+    ) -> LiveTelemetryPayload | None: ...
     def compute_company_7day_stats(
         self,
         *,

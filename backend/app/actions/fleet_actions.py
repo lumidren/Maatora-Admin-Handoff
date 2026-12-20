@@ -2,7 +2,7 @@
 
 from fastapi import APIRouter, Path, Query
 
-from app.actions.deps import ContainerDep, CurrentAdminDep
+from app.actions.deps import ContainerDep, CurrentAdminDep, validate_search_query
 from app.schemas.base import MAX_BIGINT, MAX_INT32, PaginatedResponse
 from app.schemas.driver_schemas import DriverCreate, DriverResponse, DriverUpdate
 from app.schemas.truck_schemas import TruckCreate, TruckResponse, TruckUpdate
@@ -37,7 +37,7 @@ def list_trucks(
 ) -> PaginatedResponse[TruckResponse]:
     return container.trucks.list_trucks(
         company_id=company_id,
-        search=search,
+        search=validate_search_query(search),
         include_archived=include_archived,
         page=page,
         page_size=page_size,
@@ -121,7 +121,7 @@ def list_drivers(
 ) -> PaginatedResponse[DriverResponse]:
     return container.drivers.list_drivers(
         company_id=company_id,
-        search=search,
+        search=validate_search_query(search),
         include_archived=include_archived,
         page=page,
         page_size=page_size,

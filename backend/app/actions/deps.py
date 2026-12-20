@@ -23,6 +23,10 @@ def get_container() -> Generator[ServiceContainer]:
     session = get_session_factory()()
     try:
         yield ServiceContainer.postgres(session)
+        session.commit()
+    except Exception:
+        session.rollback()
+        raise
     finally:
         session.close()
 
@@ -104,3 +108,12 @@ def require_admin_no_refresh(
 
 CurrentAdminDep = Annotated[VerifiedSession, Depends(require_admin)]
 CurrentAdminNoRefreshDep = Annotated[VerifiedSession, Depends(require_admin_no_refresh)]
+
+
+def validate_search_query(search: str | None) -> str | None:
+    """Reject NUL bytes in search query parameters before hitting repositories."""
+    if search is not None and "\x00" in search:
+        from app.core.errors import ValidationFailedError
+
+        raise ValidationFailedError("NUL bytes are not allowed in search query")
+    return search

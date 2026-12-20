@@ -73,7 +73,9 @@ class LiveTrackingService:
                 checked_at=checked_at,
             )
 
-        reading = self._telemetry_repo.get_latest_reading(active_dev.device.id)
+        reading = self._telemetry_repo.get_latest_reading(
+            active_dev.device.id, since=active_dev.installed_at
+        )
         warnings: list[str] = []
         is_offline = reading is None or reading.recorded_at < offline_cutoff
         out_of_range = False

@@ -506,24 +506,26 @@ def test_shipments_double_booking_swaps_live_tracking_and_7day_stats(
     )
     assert s1.status == "in_progress"
 
-    # Ingest out-of-range telemetry reading
+    # Ingest out-of-range telemetry reading (recorded after installation & shipment start)
+    reading_ts = datetime.now(UTC) + timedelta(seconds=1)
+    check_now = reading_ts + timedelta(seconds=10)
     container.live.ingest_reading(
         TelemetryReadingCreate(
             device_id=dev.id,
-            recorded_at=now - timedelta(minutes=1),
+            recorded_at=reading_ts,
             latitude=Decimal("30.0444"),
             longitude=Decimal("31.2357"),
             temperature_c=Decimal("12.5"),
             device_status="ok",
         )
     )
-    live = container.live.get_shipment_live(shipment_id=s1.id, now=now)
+    live = container.live.get_shipment_live(shipment_id=s1.id, now=check_now)
     assert live.out_of_range is True
     assert live.is_offline is False
     assert live.device is not None and live.device.code == "DEV-LIVE"
 
     # 7-day company stats reflect shipment + out-of-limits reading + online device
-    stats = container.activity_stats.get_company_7day_stats(company_id=cid, now=now)
+    stats = container.activity_stats.get_company_7day_stats(company_id=cid, now=check_now)
     assert stats.shipments_by_status.in_progress == 1
     assert stats.readings_out_of_limits == 1
     assert stats.devices_online == 1

@@ -13,12 +13,17 @@ class Base(DeclarativeBase):
     """Declarative base shared by all SQLAlchemy ORM models."""
 
 
+_CACHED_ENGINES: list[Engine] = []
+
+
 @lru_cache(maxsize=4)
 def _engine_for_url(database_url: str) -> Engine:
-    return create_engine(
+    engine = create_engine(
         database_url,
         pool_pre_ping=True,
     )
+    _CACHED_ENGINES.append(engine)
+    return engine
 
 
 def get_engine() -> Engine:
@@ -43,6 +48,8 @@ def get_session_factory() -> sessionmaker[Session]:
 
 def reset_db_engines() -> None:
     """Dispose cached engines (used by test teardown when switching URLs)."""
+    while _CACHED_ENGINES:
+        _CACHED_ENGINES.pop().dispose()
     _engine_for_url.cache_clear()
 
 

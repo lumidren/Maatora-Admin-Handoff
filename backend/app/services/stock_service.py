@@ -6,6 +6,7 @@ from uuid import UUID
 
 from app.core.errors import (
     DeviceInstalledError,
+    EditConflictError,
     InvalidTransitionError,
     NotFoundError,
     ValidationFailedError,
@@ -111,6 +112,8 @@ class StockService:
         existing = self._stock_repo.get_purchase(purchase_id)
         if existing is None:
             raise NotFoundError("Purchase not found")
+        if existing.version != payload.version:
+            raise EditConflictError()
         fields = payload.model_fields_set - {"version"}
         updates: dict[str, Any] = {f: getattr(payload, f) for f in fields}
         if "quantity" in updates and updates["quantity"] < existing.registered_count:
@@ -210,6 +213,8 @@ class StockService:
         existing = self._stock_repo.get_device(device_id)
         if existing is None:
             raise NotFoundError("Device not found")
+        if existing.version != payload.version:
+            raise EditConflictError()
         fields = payload.model_fields_set - {"version"}
         updates: dict[str, Any] = {f: getattr(payload, f) for f in fields}
         before = {f: getattr(existing, f) for f in updates}

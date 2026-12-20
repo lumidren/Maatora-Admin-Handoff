@@ -1,6 +1,6 @@
 """In-memory implementations of all 10 Maatora Repository Protocols."""
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from typing import Any
@@ -12,6 +12,7 @@ from app.core.errors import (
     DeviceInstalledError,
     EditConflictError,
     NotFoundError,
+    ValidationFailedError,
 )
 from app.repositories.inmemory.store import (
     AlertRow,
@@ -187,15 +188,19 @@ class InMemoryActivityRepository:
     def __init__(self, store: InMemoryStore) -> None:
         self._store = store
 
-    def append(
+    def append_chained(
         self,
         *,
         entry: ActivityEntryCreate,
         occurred_at: datetime,
-        prev_hash: str,
-        entry_hash: str,
+        genesis_hash: str,
+        compute_hash: Callable[[str], str],
     ) -> ActivityLogRecord:
         with self._store.lock:
+            prev_hash = (
+                self._store.activity_logs[-1].hash if self._store.activity_logs else genesis_hash
+            )
+            entry_hash = compute_hash(prev_hash)
             row_id = self._store.next_id("activity_log")
             rec = ActivityLogRecord(
                 id=row_id,
@@ -211,10 +216,6 @@ class InMemoryActivityRepository:
             )
             self._store.activity_logs.append(rec)
             return rec
-
-    def get_latest(self) -> ActivityLogRecord | None:
-        with self._store.lock:
-            return self._store.activity_logs[-1] if self._store.activity_logs else None
 
     def list_all_ordered(self) -> list[ActivityLogRecord]:
         with self._store.lock:
@@ -401,6 +402,10 @@ class InMemoryCompanyRepository:
     def get_stored_file(self, file_id: UUID) -> StoredFileRecord | None:
         with self._store.lock:
             return self._store.stored_files.get(file_id)
+
+    def delete_stored_file(self, file_id: UUID) -> None:
+        with self._store.lock:
+            self._store.stored_files.pop(file_id, None)
 
     def _to_contract_record(self, row: ContractRow) -> ContractWithFileRecord:
         f = self._store.stored_files[row.pdf_file_id]
@@ -1051,6 +1056,13 @@ class InMemoryStockRepository:
             purchase = self._store.purchases.get(purchase_id)
             if purchase is None:
                 raise NotFoundError("Purchase not found")
+            registered = sum(
+                1 for d in self._store.devices.values() if d.purchase_id == purchase_id
+            )
+            if registered >= purchase.quantity:
+                raise ValidationFailedError(
+                    f"Purchase batch is full ({registered}/{purchase.quantity})"
+                )
             if any(d.code.lower() == code.lower() for d in self._store.devices.values()):
                 raise AlreadyExistsError(f"Device code '{code}' already exists")
             if any(
@@ -1183,6 +1195,14 @@ class InMemoryInstallationRepository:
         now: datetime,
     ) -> InstallationRecord:
         with self._store.lock:
+            truck = self._store.trucks.get(truck_id)
+            if truck is None or truck.archived_at is not None or truck.company_id != company_id:
+                raise NotFoundError("Active truck not found")
+            dev = self._store.devices.get(device_id)
+            if dev is None:
+                raise NotFoundError("Device not found")
+            if dev.status != "in_stock":
+                raise DeviceInstalledError("Only in-stock devices can be installed")
             if any(
                 i.device_id == device_id and i.removed_at is None
                 for i in self._store.installations.values()
@@ -1743,9 +1763,17 @@ class InMemoryTelemetryRepository:
             )
             return rec
 
-    def get_latest_reading(self, device_id: int) -> LiveTelemetryPayload | None:
+    def get_latest_reading(
+        self, device_id: int, *, since: datetime | None = None
+    ) -> LiveTelemetryPayload | None:
         with self._store.lock:
-            matches = [r.payload for r in self._store.telemetry if r.device_id == device_id]
+            since_utc = since.astimezone(UTC) if since is not None else None
+            matches = [
+                r.payload
+                for r in self._store.telemetry
+                if r.device_id == device_id
+                and (since_utc is None or r.payload.recorded_at >= since_utc)
+            ]
             if not matches:
                 return None
             return max(matches, key=lambda p: p.recorded_at)
@@ -1758,7 +1786,8 @@ class InMemoryTelemetryRepository:
         offline_minutes: int,
     ) -> ActivityStatsResponse:
         with self._store.lock:
-            now_cairo = now.astimezone(CAIRO_TZ)
+            now_utc = now.astimezone(UTC)
+            now_cairo = now_utc.astimezone(CAIRO_TZ)
             window_end = now_cairo.date()
             window_start = window_end - timedelta(days=6)
             days = [window_start + timedelta(days=i) for i in range(7)]
@@ -1790,69 +1819,76 @@ class InMemoryTelemetryRepository:
                     daily_map[s_date][s.status] += 1
                     totals[s.status] += 1
 
-            # Active installed devices for company
-            active_installs = [
-                i
-                for i in self._store.installations.values()
-                if i.company_id == company_id and i.removed_at is None
+            company_installs = [
+                i for i in self._store.installations.values() if i.company_id == company_id
             ]
-            offline_cutoff = now.astimezone(UTC) - timedelta(minutes=offline_minutes)
+            active_installs = [i for i in company_installs if i.removed_at is None]
+            offline_cutoff = now_utc - timedelta(minutes=offline_minutes)
             devices_online = 0
             devices_offline = 0
             trucks_with_data_set: set[int] = set()
 
             for inst in active_installs:
-                latest = self.get_latest_reading(inst.device_id)
+                latest = self.get_latest_reading(inst.device_id, since=inst.created_at)
                 if latest is not None and latest.recorded_at >= offline_cutoff:
                     devices_online += 1
                 else:
                     devices_offline += 1
-                # Any reading in the 7-day window counts the truck as having data
+
+            for inst in company_installs:
+                inst_start = inst.created_at.astimezone(UTC)
+                inst_end = inst.removed_at.astimezone(UTC) if inst.removed_at else now_utc
                 for t_row in self._store.telemetry:
                     if t_row.device_id != inst.device_id:
                         continue
-                    r_date = t_row.payload.recorded_at.astimezone(CAIRO_TZ).date()
+                    rec_at = t_row.payload.recorded_at
+                    if not (inst_start <= rec_at <= inst_end):
+                        continue
+                    r_date = rec_at.astimezone(CAIRO_TZ).date()
                     if window_start <= r_date <= window_end:
                         trucks_with_data_set.add(inst.truck_id)
                         break
 
-            # Out-of-limits readings across active/in-progress shipments in the 7-day window
-            readings_out_of_limits = 0
+            # Out-of-limits readings bounded by both installation window and shipment runtime,
+            # deduplicated by telemetry row ID so no reading is ever double-counted.
+            out_of_limits_ids: set[int] = set()
             for s in company_shipments:
                 if (
                     s.truck_id is None
                     or s.temp_min_c is None
                     or s.temp_max_c is None
+                    or s.actual_start is None
                     or s.status not in {"in_progress", "completed"}
                 ):
                     continue
-                inst_for_truck = next(
-                    (
-                        i
-                        for i in self._store.installations.values()
-                        if i.truck_id == s.truck_id and i.removed_at is None
-                    ),
-                    None,
-                )
-                if inst_for_truck is None:
-                    continue
-                for t_row in self._store.telemetry:
-                    if t_row.device_id != inst_for_truck.device_id:
-                        continue
-                    r_date = t_row.payload.recorded_at.astimezone(CAIRO_TZ).date()
-                    if not (window_start <= r_date <= window_end):
-                        continue
-                    if (
-                        t_row.payload.temperature_c < s.temp_min_c
-                        or t_row.payload.temperature_c > s.temp_max_c
-                    ):
-                        readings_out_of_limits += 1
+                ship_start = s.actual_start.astimezone(UTC)
+                ship_end = s.actual_end.astimezone(UTC) if s.actual_end else now_utc
+                truck_installs = [i for i in company_installs if i.truck_id == s.truck_id]
+                for inst in truck_installs:
+                    inst_start = inst.created_at.astimezone(UTC)
+                    inst_end = inst.removed_at.astimezone(UTC) if inst.removed_at else now_utc
+                    for t_row in self._store.telemetry:
+                        if t_row.device_id != inst.device_id:
+                            continue
+                        rec_at = t_row.payload.recorded_at
+                        if not (inst_start <= rec_at <= inst_end):
+                            continue
+                        if not (ship_start <= rec_at <= ship_end):
+                            continue
+                        r_date = rec_at.astimezone(CAIRO_TZ).date()
+                        if not (window_start <= r_date <= window_end):
+                            continue
+                        if (
+                            t_row.payload.temperature_c < s.temp_min_c
+                            or t_row.payload.temperature_c > s.temp_max_c
+                        ):
+                            out_of_limits_ids.add(t_row.id)
 
             return ActivityStatsResponse(
                 window_start=window_start,
                 window_end=window_end,
                 shipments_by_status=ShipmentStatusCounts(**totals),
-                readings_out_of_limits=readings_out_of_limits,
+                readings_out_of_limits=len(out_of_limits_ids),
                 trucks_with_data=len(trucks_with_data_set),
                 devices_online=devices_online,
                 devices_offline=devices_offline,

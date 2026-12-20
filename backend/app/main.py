@@ -13,6 +13,7 @@ from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.openapi.utils import get_openapi
 from fastapi.responses import JSONResponse
+from pydantic import ValidationError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
@@ -368,6 +369,19 @@ def create_app(
     @application.exception_handler(RequestValidationError)
     async def handle_validation_error(
         _request: Request, exc: RequestValidationError
+    ) -> JSONResponse:
+        return JSONResponse(
+            status_code=422,
+            content=_error_payload(
+                ErrorCode.VALIDATION_FAILED,
+                "Validation failed",
+                _sanitize_validation_errors(exc.errors()),
+            ),
+        )
+
+    @application.exception_handler(ValidationError)
+    async def handle_pydantic_validation_error(
+        _request: Request, exc: ValidationError
     ) -> JSONResponse:
         return JSONResponse(
             status_code=422,

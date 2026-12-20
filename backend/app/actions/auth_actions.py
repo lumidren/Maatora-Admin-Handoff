@@ -5,6 +5,7 @@ from fastapi import APIRouter, Response
 from app.actions.deps import (
     ContainerDep,
     CurrentAdminDep,
+    CurrentAdminNoRefreshDep,
     clear_auth_cookie,
     set_auth_cookie,
 )
@@ -32,7 +33,7 @@ def me(current: CurrentAdminDep) -> AdminProfileResponse:
 @router.post("/logout", status_code=204)
 def logout(
     response: Response,
-    current: CurrentAdminDep,
+    current: CurrentAdminNoRefreshDep,
     container: ContainerDep,
 ) -> Response:
     container.auth.logout(

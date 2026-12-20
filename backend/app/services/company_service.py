@@ -4,7 +4,7 @@ from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID
 
-from app.core.errors import NotFoundError, ValidationFailedError
+from app.core.errors import EditConflictError, NotFoundError, ValidationFailedError
 from app.repositories.protocols import CompanyRepository
 from app.schemas.activity_schemas import build_field_diff
 from app.schemas.base import PaginatedResponse
@@ -191,6 +191,9 @@ class CompanyService:
             raise NotFoundError("File not found")
         return rec
 
+    def delete_stored_file(self, file_id: UUID) -> None:
+        self._company_repo.delete_stored_file(file_id)
+
     def create_contract(
         self,
         *,
@@ -243,6 +246,8 @@ class CompanyService:
         existing = self._company_repo.get_contract(company_id=company_id, contract_id=contract_id)
         if existing is None:
             raise NotFoundError("Contract not found")
+        if existing.version != payload.version:
+            raise EditConflictError()
         fields = payload.model_fields_set - {"version"}
         updates: dict[str, Any] = {f: getattr(payload, f) for f in fields}
         next_starts = updates.get("starts_on", existing.starts_on)

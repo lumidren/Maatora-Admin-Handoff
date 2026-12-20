@@ -6,7 +6,7 @@ Methods raise ``NotImplementedError`` until the final PostgreSQL schema is
 merged into ``engineering/database.md`` and Alembic migrations are added.
 """
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from datetime import date, datetime
 from decimal import Decimal
 from typing import Any, NoReturn
@@ -108,17 +108,14 @@ class PostgresAdminRepository(_PostgresBaseRepository):
 
 
 class PostgresActivityRepository(_PostgresBaseRepository):
-    def append(
+    def append_chained(
         self,
         *,
         entry: ActivityEntryCreate,
         occurred_at: datetime,
-        prev_hash: str,
-        entry_hash: str,
+        genesis_hash: str,
+        compute_hash: Callable[[str], str],
     ) -> ActivityLogRecord:
-        _pending()
-
-    def get_latest(self) -> ActivityLogRecord | None:
         _pending()
 
     def list_all_ordered(self) -> list[ActivityLogRecord]:
@@ -188,6 +185,9 @@ class PostgresCompanyRepository(_PostgresBaseRepository):
         _pending()
 
     def get_stored_file(self, file_id: UUID) -> StoredFileRecord | None:
+        _pending()
+
+    def delete_stored_file(self, file_id: UUID) -> None:
         _pending()
 
     def create_contract(
@@ -588,7 +588,9 @@ class PostgresTelemetryRepository(_PostgresBaseRepository):
     def add_reading(self, payload: TelemetryReadingCreate) -> LiveTelemetryPayload:
         _pending()
 
-    def get_latest_reading(self, device_id: int) -> LiveTelemetryPayload | None:
+    def get_latest_reading(
+        self, device_id: int, *, since: datetime | None = None
+    ) -> LiveTelemetryPayload | None:
         _pending()
 
     def compute_company_7day_stats(

@@ -3,7 +3,12 @@
 from datetime import UTC, datetime
 from typing import Any
 
-from app.core.errors import ConfirmRequiredError, InvalidTransitionError, NotFoundError
+from app.core.errors import (
+    ConfirmRequiredError,
+    EditConflictError,
+    InvalidTransitionError,
+    NotFoundError,
+)
 from app.repositories.protocols import CompanyRepository, DriverRepository, ShipmentRepository
 from app.schemas.activity_schemas import build_field_diff
 from app.schemas.base import PaginatedResponse
@@ -104,6 +109,8 @@ class DriverService:
         existing = self._driver_repo.get_by_id(company_id=company_id, driver_id=driver_id)
         if existing is None:
             raise NotFoundError("Driver not found")
+        if existing.version != payload.version:
+            raise EditConflictError()
         fields = payload.model_fields_set - {"version"}
         updates: dict[str, Any] = {f: getattr(payload, f) for f in fields}
         before = {f: getattr(existing, f) for f in updates}

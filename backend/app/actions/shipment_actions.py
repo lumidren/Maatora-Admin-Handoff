@@ -4,7 +4,12 @@ from typing import Annotated
 
 from fastapi import APIRouter, Path, Query
 
-from app.actions.deps import ContainerDep, CurrentAdminDep, CurrentAdminNoRefreshDep
+from app.actions.deps import (
+    ContainerDep,
+    CurrentAdminDep,
+    CurrentAdminNoRefreshDep,
+    validate_search_query,
+)
 from app.schemas.activity_stats_schemas import ActivityStatsResponse
 from app.schemas.base import MAX_BIGINT, PaginatedResponse
 from app.schemas.live_schemas import LiveReadingResponse
@@ -41,7 +46,7 @@ def list_shipments(
     return container.shipments.list_shipments(
         company_id=company_id,
         status=status,
-        search=search,
+        search=validate_search_query(search),
         page=page,
         page_size=page_size,
     )
