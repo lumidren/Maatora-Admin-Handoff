@@ -13,7 +13,7 @@ class Base(DeclarativeBase):
     """Declarative base shared by all SQLAlchemy ORM models."""
 
 
-_CACHED_ENGINES: list[Engine] = []
+_CREATED_ENGINES: list[Engine] = []
 
 
 @lru_cache(maxsize=4)
@@ -22,17 +22,13 @@ def _engine_for_url(database_url: str) -> Engine:
         database_url,
         pool_pre_ping=True,
     )
-    _CACHED_ENGINES.append(engine)
+    _CREATED_ENGINES.append(engine)
     return engine
 
 
 def get_engine() -> Engine:
     """Return the runtime SQLAlchemy engine connected as ``maatora_app``."""
     settings = get_settings()
-    if settings.database_url is None:
-        raise RuntimeError(
-            "DATABASE_URL is not configured (set REPO_BACKEND=postgres and DATABASE_URL)"
-        )
     return _engine_for_url(settings.database_url.get_secret_value())
 
 
@@ -47,9 +43,9 @@ def get_session_factory() -> sessionmaker[Session]:
 
 
 def reset_db_engines() -> None:
-    """Dispose cached engines (used by test teardown when switching URLs)."""
-    while _CACHED_ENGINES:
-        _CACHED_ENGINES.pop().dispose()
+    """Dispose cached engines and clear cache (used by test teardown when switching URLs)."""
+    while _CREATED_ENGINES:
+        _CREATED_ENGINES.pop().dispose()
     _engine_for_url.cache_clear()
 
 

@@ -8,7 +8,6 @@ never accesses the owner database role (tdrs/T008, tdrs/T009).
 import logging
 from functools import lru_cache
 from pathlib import Path
-from typing import Literal
 from urllib.parse import urlsplit
 
 from pydantic import Field, SecretStr, field_validator, model_validator
@@ -36,8 +35,7 @@ class Settings(BaseSettings):
         hide_input_in_errors=True,
     )
 
-    repo_backend: Literal["inmemory", "postgres"] = Field(default="inmemory")
-    database_url: SecretStr | None = Field(default=None)
+    database_url: SecretStr
     jwt_secret_key: SecretStr
     upload_dir: Path = Field(default=Path("./uploads"))
     frontend_origin: str = Field(default="http://localhost:5173")
@@ -47,16 +45,11 @@ class Settings(BaseSettings):
     cookie_secure: bool = Field(default=False)
     allow_bearer_auth: bool = Field(default=False)
     enable_cleanup_thread: bool = Field(default=True)
-    seed_demo_data: bool = Field(default=False)
 
     @field_validator("database_url")
     @classmethod
-    def validate_database_url(cls, value: SecretStr | None) -> SecretStr | None:
-        if value is None:
-            return None
+    def validate_database_url(cls, value: SecretStr) -> SecretStr:
         raw = value.get_secret_value().strip()
-        if not raw:
-            return None
         if not raw.startswith("postgresql+psycopg://"):
             raise ValueError("DATABASE_URL must use the postgresql+psycopg:// driver scheme")
         return value
@@ -84,9 +77,7 @@ class Settings(BaseSettings):
         return f"{parsed.scheme}://{parsed.netloc}"
 
     @model_validator(mode="after")
-    def validate_backend_and_warnings(self) -> "Settings":
-        if self.repo_backend == "postgres" and self.database_url is None:
-            raise ValueError("DATABASE_URL is required when REPO_BACKEND=postgres")
+    def warn_if_bearer_auth_enabled(self) -> "Settings":
         if self.allow_bearer_auth:
             _SECURITY_LOGGER.warning(
                 "ALLOW_BEARER_AUTH=true is enabled; keep disabled outside automated tests"
