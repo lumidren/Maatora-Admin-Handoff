@@ -1,0 +1,30 @@
+@import "./tokens.css";
+
+/* App-wide base styles. Token names only (usage.md rule 1); raw values live in tokens.css. */
+@layer base {
+  * {
+    @apply border-divider;
+  }
+
+  html,
+  body {
+    @apply bg-background font-sans text-sm text-foreground antialiased;
+  }
+
+  /* Keep room for the scrollbar on every page, so moving between a short page and a long
+     one doesn't shift the whole layout sideways. */
+  html {
+    scrollbar-gutter: stable;
+  }
+
+  h1,
+  h2,
+  h3 {
+    @apply tracking-tight;
+  }
+
+  /* usage.md rule 6: focus is always visible, in the one blue. */
+  :focus-visible {
+    @apply outline-2 outline-offset-2 outline-ring;
+  }
+}

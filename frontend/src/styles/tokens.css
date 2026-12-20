@@ -1,0 +1,86 @@
+@import "tailwindcss";
+@import "@fontsource-variable/inter";
+
+@theme {
+  /* Colour: surfaces and text */
+  --color-background: #ffffff; /* page and cards */
+  --color-foreground: #111111; /* main text */
+  --color-muted: #f6f6f6; /* grey blocks: table headers, stat cards, hover */
+  --color-muted-foreground: #5e5e5e; /* secondary text, captions, timestamps */
+  --color-divider: #e8e8e8; /* hairline rows and section lines (decorative) */
+  --color-border: #8f8f8f; /* input and control outlines */
+
+  /* Colour: actions */
+  --color-primary: #111111; /* the one main action per screen */
+  --color-primary-foreground: #ffffff;
+  --color-secondary: #f6f6f6; /* secondary buttons */
+  --color-secondary-foreground: #111111;
+  --color-ring: #1f5edb; /* keyboard focus ring, the only blue */
+
+  /* Colour: status only */
+  --color-success: #0e7a43; /* in range, active, completed */
+  --color-success-subtle: #e7f4ec;
+  --color-warning: #8a5300; /* offline, waiting, draft */
+  --color-warning-subtle: #fff4e0;
+  --color-destructive: #c8200f; /* out of range, Fault, delete, cancel */
+  --color-destructive-subtle: #fdecea;
+
+  /* Colour: charts (black-to-grey; status colours only for status series) */
+  --color-chart-1: #111111;
+  --color-chart-2: #5e5e5e;
+  --color-chart-3: #a6a6a6;
+
+  /* Type */
+  --font-sans: "Inter Variable", system-ui, "Segoe UI", Arial, sans-serif;
+  --text-xs: 0.75rem;
+  --text-xs--line-height: 1rem; /* 12 px: table meta */
+  --text-sm: 0.875rem;
+  --text-sm--line-height: 1.25rem; /* 14 px: body, tables, forms */
+  --text-base: 1rem;
+  --text-base--line-height: 1.5rem; /* 16 px: section text */
+  --text-lg: 1.25rem;
+  --text-lg--line-height: 1.75rem; /* 20 px: section titles */
+  --text-xl: 1.5rem;
+  --text-xl--line-height: 2rem; /* 24 px: page titles */
+  --text-2xl: 2rem;
+  --text-2xl--line-height: 2.5rem; /* 32 px: stat numbers */
+  --font-weight-normal: 400;
+  --font-weight-medium: 500;
+  --font-weight-bold: 700;
+  --tracking-tight: -0.01em; /* headings only */
+
+  /* Space: Tailwind's 4 px step (p-1 = 4 px, p-4 = 16 px, p-6 = 24 px) */
+  --spacing: 0.25rem;
+
+  /* Shape */
+  --radius-sm: 6px; /* badges, small controls */
+  --radius-md: 8px; /* buttons, inputs */
+  --radius-lg: 12px; /* cards, dialogs */
+
+  /* Depth: flat by default; shadow only for things that float */
+  --shadow-overlay: 0 8px 24px rgb(0 0 0 / 0.12); /* dialogs, menus, toasts */
+
+  /* Motion */
+  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+  --duration-fast: 120ms; /* hover, press */
+  --duration-base: 200ms; /* dialogs, toasts */
+
+  /* Layout */
+  --breakpoint-lg: 64rem; /* 1024 px: the smallest supported width */
+}
+
+:root {
+  --layout-sidebar: 15rem; /* 240 px navigation */
+  --layout-content-max: 90rem; /* 1440 px */
+  --layout-table-row: 2.75rem; /* 44 px: dense but clickable */
+  --plate-letter-scale: 1.3em; /* Arabic plate letters drawn as tall as Inter's digits (P005 rule 8) */
+}
+/* Layout sizes live in :root, not @theme, because they are not a scale Tailwind should
+   turn into utilities. Use them with the variable shorthand: w-(--layout-sidebar). */
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition-duration: 0ms !important;
+    animation-duration: 0ms !important;
+  }
+}
