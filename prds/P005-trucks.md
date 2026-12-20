@@ -17,7 +17,7 @@ Admins add, edit and archive a company's trucks, and a truck only ever works for
 5. Deleting a truck archives it. Archived trucks are hidden, but "Show archived" lets you bring one back.
 6. A truck with a device installed can't be deleted; remove the device first (P007). Removing it ends the live data of an In Progress shipment, so on one, swap the truck first (P008).
 7. Restore is refused if another active truck now uses the same plate.
-8. Plates are shown in Arabic, as on the truck, inside the English layout (P012).
+8. Plates are shown in Arabic, as on the truck, inside the English layout (P012). As on the truck, each letter is shown on its own with a small space after it, then the digits (`ا ب ج 1234`); they are still saved and searched without spaces (`ابج1234`). *(Display rule clarified by lumidren, 20 Dec 2026.)*
 
 ## Acceptance criteria
 

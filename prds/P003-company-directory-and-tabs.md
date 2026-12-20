@@ -2,7 +2,7 @@
 
 ## Status
 
-**Accepted** (13 Dec 2026, lumidren and Omar). Written by Omar (backend), using the owner's answers.
+**Accepted** (13 Dec 2026, lumidren and Omar). Written by Omar (backend), using the owner's answers. Updated 19 Dec 2026 while designing the database schema: unique company name and length limit (rule 11).
 
 ## Decision
 
@@ -20,6 +20,7 @@ Companies is a list you can search, and opening a company shows seven tabs about
 8. Each company has seven tabs: Profile & Contract, Trucks, Drivers, Devices, Shipments, Activity (7 days) and Alerts.
 9. Each tab only ever shows that company's data.
 10. If a search finds nothing, you see "No companies match your search". If a company doesn't exist, you see "Company not found".
+11. A company name is 1 to 100 characters and must be unique across all companies, ignoring capital letters.
 
 ## Acceptance criteria
 
