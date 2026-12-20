@@ -40,12 +40,8 @@ def validate_full_name(raw_name: str) -> str:
 
 def validate_password_policy(password: str) -> str:
     """Enforce P002 rule 11: >= 10 characters, at least one letter and one number."""
-    if "\x00" in password:
-        raise ValueError("NUL bytes are not allowed")
     if len(password) < 10:
         raise ValueError("Password must be at least 10 characters long")
-    if len(password) > 1024:
-        raise ValueError("Password exceeds maximum length")
     has_letter = any(ch.isalpha() for ch in password)
     has_digit = any(ch.isdigit() for ch in password)
     if not (has_letter and has_digit):
@@ -68,19 +64,12 @@ class LoginRequest(BaseModel):
     )
 
     email: str
-    password: str = Field(min_length=1, max_length=1024)
+    password: str = Field(min_length=1)
 
     @field_validator("email")
     @classmethod
     def _validate_email(cls, value: str) -> str:
         return normalize_email(value)
-
-    @field_validator("password")
-    @classmethod
-    def _reject_password_nul(cls, value: str) -> str:
-        if "\x00" in value:
-            raise ValueError("NUL bytes are not allowed")
-        return value
 
 
 class AdminProfileResponse(BaseModel):
