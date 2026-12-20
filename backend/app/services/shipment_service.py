@@ -1,7 +1,10 @@
-"""Shipments lifecycle service with constructor DI (P008, T012, T013)."""
+"""Layer-3 service for shipment creation, editing, listing, and Draft <-> Planned transitions."""
 
 from datetime import UTC, datetime
+from decimal import Decimal
 from typing import Any
+
+from sqlalchemy.orm import Session
 
 from app.core.errors import (
     EditConflictError,
@@ -9,13 +12,13 @@ from app.core.errors import (
     NotFoundError,
     ValidationFailedError,
 )
-from app.repositories.protocols import (
-    CompanyRepository,
-    DriverRepository,
-    ShipmentRepository,
-    TruckRepository,
+from app.repositories import (
+    company_repository,
+    driver_repository,
+    shipment_repository,
+    truck_repository,
 )
-from app.schemas.activity_schemas import build_field_diff
+from app.schemas.activity_schemas import ActivityEntryCreate, build_field_diff
 from app.schemas.base import PaginatedResponse
 from app.schemas.shipment_schemas import (
     ShipmentCreate,
@@ -26,8 +29,22 @@ from app.schemas.shipment_schemas import (
     ShipmentTransitionRequest,
     ShipmentUpdate,
 )
-from app.services.activity_service import ActivityService
+from app.services import activity_service
 
+_INACTIVE_COMPANY_WARNING = (
+    "This company is inactive. Activate the company before planning this shipment."
+)
+_EDITABLE_FIELDS: tuple[str, ...] = (
+    "company_id",
+    "truck_id",
+    "driver_id",
+    "origin",
+    "destination",
+    "temp_min_c",
+    "temp_max_c",
+    "planned_start",
+    "planned_end",
+)
 _PLANNED_REQUIRED_FIELDS: tuple[str, ...] = (
     "company_id",
     "truck_id",
@@ -40,109 +57,202 @@ _PLANNED_REQUIRED_FIELDS: tuple[str, ...] = (
     "planned_end",
 )
 
-_ALLOWED_TRANSITIONS: dict[ShipmentStatus, frozenset[ShipmentStatus]] = {
-    "draft": frozenset({"planned", "cancelled"}),
-    "planned": frozenset({"in_progress", "cancelled"}),
-    "in_progress": frozenset({"completed", "cancelled"}),
-    "completed": frozenset(),
-    "cancelled": frozenset(),
-}
+
+def _to_shipment_response(
+    record: ShipmentRecord,
+    *,
+    warning: str | None = None,
+) -> ShipmentResponse:
+    return ShipmentResponse(
+        id=record.id,
+        code=record.code,
+        status=record.status,
+        company_id=record.company_id,
+        company_name=record.company_name,
+        company_is_active=record.company_is_active,
+        truck_id=record.truck_id,
+        truck_plate=record.truck_plate,
+        truck_archived=record.truck_archived,
+        driver_id=record.driver_id,
+        driver_name=record.driver_name,
+        driver_archived=record.driver_archived,
+        device_id=record.device_id,
+        device_code=record.device_code,
+        origin=record.origin,
+        destination=record.destination,
+        temp_min_c=record.temp_min_c,
+        temp_max_c=record.temp_max_c,
+        planned_start=record.planned_start,
+        planned_end=record.planned_end,
+        actual_start=record.actual_start,
+        actual_end=record.actual_end,
+        cancel_reason=record.cancel_reason,
+        cancelled_by=record.cancelled_by,
+        cancelled_by_name=record.cancelled_by_name,
+        cancelled_at=record.cancelled_at,
+        warning=warning,
+        version=record.version,
+        created_at=record.created_at,
+        updated_at=record.updated_at,
+    )
 
 
-def _to_response(rec: ShipmentRecord, *, warning: str | None = None) -> ShipmentResponse:
-    return ShipmentResponse(**rec.model_dump(), warning=warning)
+def _validate_shipment_state(
+    session: Session,
+    *,
+    target_status: ShipmentStatus,
+    company_id: int | None,
+    truck_id: int | None,
+    driver_id: int | None,
+    origin: str | None,
+    destination: str | None,
+    temp_min_c: Decimal | None,
+    temp_max_c: Decimal | None,
+    planned_start: datetime | None,
+    planned_end: datetime | None,
+    check_truck_active: bool,
+    check_driver_active: bool,
+    require_active_company: bool,
+) -> str | None:
+    """Validate cross-field, company, truck, and driver rules under FOR SHARE locks."""
+    if company_id is None and (truck_id is not None or driver_id is not None):
+        raise ValidationFailedError("A shipment without a company cannot have a truck or driver")
+    if temp_min_c is not None and temp_max_c is not None and temp_min_c > temp_max_c:
+        raise ValidationFailedError("Minimum temperature cannot be above maximum temperature")
+    if planned_start is not None and planned_end is not None and planned_end <= planned_start:
+        raise ValidationFailedError("Planned end time must be after planned start time")
 
+    if target_status == "planned":
+        values = {
+            "company_id": company_id,
+            "truck_id": truck_id,
+            "driver_id": driver_id,
+            "origin": origin,
+            "destination": destination,
+            "temp_min_c": temp_min_c,
+            "temp_max_c": temp_max_c,
+            "planned_start": planned_start,
+            "planned_end": planned_end,
+        }
+        missing = [name for name in _PLANNED_REQUIRED_FIELDS if values[name] is None]
+        if missing:
+            raise ValidationFailedError(
+                "Planned shipments require all fields",
+                details=[
+                    {
+                        "loc": ["body", name],
+                        "msg": "Field is required for Planned",
+                        "type": "missing",
+                    }
+                    for name in missing
+                ],
+            )
 
-class ShipmentService:
-    """Service layer for Draft/Planned/In Progress/Completed/Cancelled shipments."""
-
-    def __init__(
-        self,
-        shipment_repo: ShipmentRepository,
-        company_repo: CompanyRepository,
-        truck_repo: TruckRepository,
-        driver_repo: DriverRepository,
-        activity_service: ActivityService,
-    ) -> None:
-        self._shipment_repo = shipment_repo
-        self._company_repo = company_repo
-        self._truck_repo = truck_repo
-        self._driver_repo = driver_repo
-        self._activity = activity_service
-
-    def _validate_references(
-        self,
-        *,
-        status: ShipmentStatus,
-        company_id: int | None,
-        truck_id: int | None,
-        driver_id: int | None,
-        allow_archived_truck_id: int | None = None,
-        allow_archived_driver_id: int | None = None,
-    ) -> str | None:
-        warning: str | None = None
-        if company_id is None:
-            if truck_id is not None or driver_id is not None:
-                raise ValidationFailedError(
-                    "A shipment without a company cannot have a truck or driver"
-                )
-            return None
-
-        company = self._company_repo.get_by_id(company_id)
+    # Deterministic FOR SHARE lock order: company -> truck -> driver (prevents TOCTOU races)
+    warning: str | None = None
+    if company_id is not None:
+        company = company_repository.lock_company_for_share(session, company_id)
         if company is None:
             raise NotFoundError("Company not found")
         if not company.is_active:
-            if status == "draft":
-                warning = f"Company '{company.name}' is currently inactive."
-            else:
-                raise ValidationFailedError(
-                    f"Company '{company.name}' is inactive and cannot have a Planned or "
-                    "In Progress shipment"
+            if require_active_company:
+                raise InvalidTransitionError(
+                    "An inactive company cannot have Planned shipments. Activate it first."
                 )
+            if target_status == "draft":
+                warning = _INACTIVE_COMPANY_WARNING
 
-        if truck_id is not None:
-            truck = self._truck_repo.get_by_id(company_id=company_id, truck_id=truck_id)
-            if truck is None:
-                raise ValidationFailedError("Truck does not belong to the selected company")
-            if truck.archived_at is not None and truck.id != allow_archived_truck_id:
-                raise ValidationFailedError("Cannot assign an archived truck to a shipment")
-
-        if driver_id is not None:
-            driver = self._driver_repo.get_by_id(company_id=company_id, driver_id=driver_id)
-            if driver is None:
-                raise ValidationFailedError("Driver does not belong to the selected company")
-            if driver.archived_at is not None and driver.id != allow_archived_driver_id:
-                raise ValidationFailedError("Cannot assign an archived driver to a shipment")
-
-        return warning
-
-    def _validate_planned_completeness(self, data: dict[str, Any]) -> None:
-        missing = [f for f in _PLANNED_REQUIRED_FIELDS if data.get(f) is None]
-        if missing:
+    if truck_id is not None:
+        assert company_id is not None
+        truck = truck_repository.lock_truck_for_share(
+            session, company_id=company_id, truck_id=truck_id
+        )
+        if truck is None:
             raise ValidationFailedError(
-                "Missing required fields for a Planned shipment",
-                details=[
-                    {"loc": ["body", field], "msg": "Field is required", "type": "missing"}
-                    for field in missing
-                ],
+                "Selected truck does not belong to this company",
+                details={"field": "truck_id"},
             )
-        if data["temp_min_c"] > data["temp_max_c"]:
-            raise ValidationFailedError("Minimum temperature cannot be above maximum temperature")
-        if data["planned_end"] <= data["planned_start"]:
-            raise ValidationFailedError("Planned end time must be after planned start time")
+        if check_truck_active and truck.archived_at is not None:
+            raise InvalidTransitionError("Cannot assign an archived truck to a shipment")
 
-    def create_shipment(self, *, payload: ShipmentCreate, admin_id: int) -> ShipmentResponse:
-        if payload.status == "planned":
-            self._validate_planned_completeness(payload.model_dump())
+    if driver_id is not None:
+        assert company_id is not None
+        driver = driver_repository.lock_driver_for_share(
+            session, company_id=company_id, driver_id=driver_id
+        )
+        if driver is None:
+            raise ValidationFailedError(
+                "Selected driver does not belong to this company",
+                details={"field": "driver_id"},
+            )
+        if check_driver_active and driver.archived_at is not None:
+            raise InvalidTransitionError("Cannot assign an archived driver to a shipment")
 
-        warning = self._validate_references(
-            status=payload.status,
+    return warning
+
+
+def list_shipments(
+    session: Session,
+    *,
+    company_id: int | None = None,
+    status: ShipmentStatusFilter = "all",
+    search: str | None = None,
+    page: int = 1,
+    page_size: int = 25,
+) -> PaginatedResponse[ShipmentResponse]:
+    """List shipments newest-first (all or scoped to one company)."""
+    if company_id is not None and company_repository.get_company_by_id(session, company_id) is None:
+        raise NotFoundError("Company not found")
+    records, total = shipment_repository.list_shipments(
+        session,
+        company_id=company_id,
+        status=status,
+        search=search,
+        page=page,
+        page_size=page_size,
+    )
+    return PaginatedResponse[ShipmentResponse](
+        items=[_to_shipment_response(row) for row in records],
+        total=total,
+        page=page,
+        page_size=page_size,
+    )
+
+
+def get_shipment(session: Session, *, shipment_id: int) -> ShipmentResponse:
+    """Fetch one shipment by ID or raise 404."""
+    record = shipment_repository.get_shipment_by_id(session, shipment_id)
+    if record is None:
+        raise NotFoundError("Shipment not found")
+    return _to_shipment_response(record)
+
+
+def create_shipment(
+    session: Session,
+    *,
+    payload: ShipmentCreate,
+    admin_id: int,
+) -> ShipmentResponse:
+    """Create a Draft or Planned shipment and log ``shipment.created`` atomically."""
+    try:
+        warning = _validate_shipment_state(
+            session,
+            target_status=payload.status,
             company_id=payload.company_id,
             truck_id=payload.truck_id,
             driver_id=payload.driver_id,
+            origin=payload.origin,
+            destination=payload.destination,
+            temp_min_c=payload.temp_min_c,
+            temp_max_c=payload.temp_max_c,
+            planned_start=payload.planned_start,
+            planned_end=payload.planned_end,
+            check_truck_active=True,
+            check_driver_active=True,
+            require_active_company=(payload.status == "planned"),
         )
-        now = datetime.now(UTC)
-        rec = self._shipment_repo.create_shipment(
+        created = shipment_repository.create_shipment(
+            session,
             status=payload.status,
             company_id=payload.company_id,
             truck_id=payload.truck_id,
@@ -153,195 +263,273 @@ class ShipmentService:
             temp_max_c=payload.temp_max_c,
             planned_start=payload.planned_start,
             planned_end=payload.planned_end,
-            now=now,
         )
-        self._activity.log(
-            action="shipment.created",
-            record_type="shipment",
-            record_id=rec.id,
-            admin_id=admin_id,
-            company_id=rec.company_id,
-            details={"code": rec.code, "status": rec.status},
-            occurred_at=now,
+        activity_service.record_activity(
+            session,
+            ActivityEntryCreate(
+                action="shipment.created",
+                record_type="shipment",
+                record_id=str(created.id),
+                admin_id=admin_id,
+                company_id=created.company_id,
+                details={
+                    "code": created.code,
+                    "status": created.status,
+                    "truck_id": created.truck_id,
+                    "driver_id": created.driver_id,
+                    "origin": created.origin,
+                    "destination": created.destination,
+                },
+            ),
         )
-        return _to_response(rec, warning=warning)
+        session.commit()
+    except Exception:
+        session.rollback()
+        raise
+    return _to_shipment_response(created, warning=warning)
 
-    def get_shipment(self, shipment_id: int) -> ShipmentResponse:
-        rec = self._shipment_repo.get_by_id(shipment_id)
-        if rec is None:
+
+_SWAP_ONLY_FIELDS: frozenset[str] = frozenset({"truck_id", "driver_id"})
+_ALLOWED_TRANSITIONS: frozenset[tuple[ShipmentStatus, ShipmentStatus]] = frozenset(
+    {
+        ("draft", "planned"),
+        ("draft", "cancelled"),
+        ("planned", "draft"),
+        ("planned", "in_progress"),
+        ("planned", "cancelled"),
+        ("in_progress", "completed"),
+        ("in_progress", "cancelled"),
+    }
+)
+
+
+def update_shipment(
+    session: Session,
+    *,
+    shipment_id: int,
+    payload: ShipmentUpdate,
+    admin_id: int,
+) -> ShipmentResponse:
+    """Edit a Draft/Planned shipment or swap truck/driver on an In Progress shipment."""
+    try:
+        current = shipment_repository.lock_shipment_for_update(session, shipment_id)
+        if current is None:
             raise NotFoundError("Shipment not found")
-        return _to_response(rec)
-
-    def list_shipments(
-        self,
-        *,
-        company_id: int | None = None,
-        status: ShipmentStatusFilter = "all",
-        search: str | None = None,
-        page: int = 1,
-        page_size: int = 25,
-    ) -> PaginatedResponse[ShipmentResponse]:
-        rows, total = self._shipment_repo.list_shipments(
-            company_id=company_id,
-            status=status,
-            search=search,
-            page=page,
-            page_size=page_size,
-        )
-        return PaginatedResponse(
-            items=[_to_response(r) for r in rows],
-            total=total,
-            page=page,
-            page_size=page_size,
-        )
-
-    def update_shipment(
-        self, *, shipment_id: int, payload: ShipmentUpdate, admin_id: int
-    ) -> ShipmentResponse:
-        existing = self._shipment_repo.get_by_id(shipment_id)
-        if existing is None:
-            raise NotFoundError("Shipment not found")
-        if existing.version != payload.version:
+        if current.version != payload.version:
             raise EditConflictError()
-        if existing.status in {"completed", "cancelled"}:
-            raise InvalidTransitionError("Completed or cancelled shipments cannot be edited")
+        if current.status not in ("draft", "planned", "in_progress"):
+            raise InvalidTransitionError(
+                f"Shipments in status {current.status!r} cannot be edited."
+            )
 
-        fields = payload.model_fields_set - {"version"}
-        if existing.status == "in_progress":
-            disallowed = fields - {"truck_id", "driver_id"}
+        provided = payload.model_fields_set - {"version"}
+        if current.status == "in_progress":
+            disallowed = provided - _SWAP_ONLY_FIELDS
             if disallowed:
                 raise InvalidTransitionError(
-                    "Only truck or driver swaps are allowed while a shipment is In Progress"
+                    "Only the truck or driver can be swapped while a shipment is In Progress.",
+                    details={"disallowed_fields": sorted(disallowed)},
                 )
 
-        updates: dict[str, Any] = {f: getattr(payload, f) for f in fields}
-        if "company_id" in updates and updates["company_id"] != existing.company_id:
+        updates: dict[str, Any] = {
+            field_name: getattr(payload, field_name)
+            for field_name in provided
+            if field_name in _EDITABLE_FIELDS
+        }
+
+        if current.status == "in_progress" and (
+            ("truck_id" in updates and updates["truck_id"] is None)
+            or ("driver_id" in updates and updates["driver_id"] is None)
+        ):
+            raise ValidationFailedError(
+                "Truck and driver cannot be cleared while a shipment is In Progress."
+            )
+
+        # Changing company clears truck/driver unless new ones are supplied (P008 rule 2)
+        company_changed = "company_id" in updates and updates["company_id"] != current.company_id
+        if company_changed:
             if "truck_id" not in updates:
                 updates["truck_id"] = None
             if "driver_id" not in updates:
                 updates["driver_id"] = None
 
-        merged: dict[str, Any] = {
-            "company_id": updates.get("company_id", existing.company_id),
-            "truck_id": updates.get("truck_id", existing.truck_id),
-            "driver_id": updates.get("driver_id", existing.driver_id),
-            "origin": updates.get("origin", existing.origin),
-            "destination": updates.get("destination", existing.destination),
-            "temp_min_c": updates.get("temp_min_c", existing.temp_min_c),
-            "temp_max_c": updates.get("temp_max_c", existing.temp_max_c),
-            "planned_start": updates.get("planned_start", existing.planned_start),
-            "planned_end": updates.get("planned_end", existing.planned_end),
-        }
+        merged = {field: updates.get(field, getattr(current, field)) for field in _EDITABLE_FIELDS}
+        truck_changed = "truck_id" in updates and updates["truck_id"] != current.truck_id
+        driver_changed = "driver_id" in updates and updates["driver_id"] != current.driver_id
 
-        if existing.status in {"planned", "in_progress"}:
-            self._validate_planned_completeness(merged)
-        else:
-            if (
-                merged["temp_min_c"] is not None
-                and merged["temp_max_c"] is not None
-                and merged["temp_min_c"] > merged["temp_max_c"]
-            ):
-                raise ValidationFailedError(
-                    "Minimum temperature cannot be above maximum temperature"
-                )
-            if (
-                merged["planned_start"] is not None
-                and merged["planned_end"] is not None
-                and merged["planned_end"] <= merged["planned_start"]
-            ):
-                raise ValidationFailedError("Planned end time must be after planned start time")
-
-        warning = self._validate_references(
-            status=existing.status,
+        warning = _validate_shipment_state(
+            session,
+            target_status=current.status,
             company_id=merged["company_id"],
             truck_id=merged["truck_id"],
             driver_id=merged["driver_id"],
-            allow_archived_truck_id=existing.truck_id,
-            allow_archived_driver_id=existing.driver_id,
+            origin=merged["origin"],
+            destination=merged["destination"],
+            temp_min_c=merged["temp_min_c"],
+            temp_max_c=merged["temp_max_c"],
+            planned_start=merged["planned_start"],
+            planned_end=merged["planned_end"],
+            check_truck_active=truck_changed,
+            check_driver_active=driver_changed,
+            require_active_company=(current.status == "planned" and company_changed),
         )
 
-        before = {f: getattr(existing, f) for f in updates}
-        diff = build_field_diff(before, updates)
+        before_map = {field: getattr(current, field) for field in _EDITABLE_FIELDS}
+        diff = build_field_diff(before_map, merged)
         if not diff:
-            return _to_response(existing, warning=warning)
+            session.rollback()
+            return _to_shipment_response(current, warning=warning)
 
         now = datetime.now(UTC)
-        updated = self._shipment_repo.update_shipment(
+        updated = shipment_repository.update_shipment_with_version(
+            session,
             shipment_id=shipment_id,
             expected_version=payload.version,
             updates=updates,
             now=now,
+            effective_truck_id=merged["truck_id"],
+            effective_driver_id=merged["driver_id"],
         )
-        self._activity.log(
-            action="shipment.updated",
-            record_type="shipment",
-            record_id=updated.id,
-            admin_id=admin_id,
-            company_id=updated.company_id,
-            details={"code": updated.code, "changes": diff},
+
+        after_map = {field: getattr(updated, field) for field in _EDITABLE_FIELDS}
+        diff = build_field_diff(before_map, after_map)
+
+        activity_service.record_activity(
+            session,
+            ActivityEntryCreate(
+                action="shipment.updated",
+                record_type="shipment",
+                record_id=str(updated.id),
+                admin_id=admin_id,
+                company_id=updated.company_id,
+                details={"changes": diff},
+            ),
             occurred_at=now,
         )
-        return _to_response(updated, warning=warning)
+        session.commit()
+    except Exception:
+        session.rollback()
+        raise
+    return _to_shipment_response(updated, warning=warning)
 
-    def transition_shipment(
-        self,
-        *,
-        shipment_id: int,
-        payload: ShipmentTransitionRequest,
-        admin_id: int,
-    ) -> ShipmentResponse:
-        existing = self._shipment_repo.get_by_id(shipment_id)
-        if existing is None:
+
+def transition_shipment(
+    session: Session,
+    *,
+    shipment_id: int,
+    payload: ShipmentTransitionRequest,
+    admin_id: int,
+) -> ShipmentResponse:
+    """Move a shipment along allowed P008 rule 5 transitions with atomic audit logging."""
+    try:
+        current = shipment_repository.lock_shipment_for_update(session, shipment_id)
+        if current is None:
             raise NotFoundError("Shipment not found")
-        if payload.to not in _ALLOWED_TRANSITIONS[existing.status]:
+        if current.version != payload.version:
+            raise EditConflictError()
+
+        pair = (current.status, payload.to)
+        if pair not in _ALLOWED_TRANSITIONS:
             raise InvalidTransitionError(
-                f"Cannot transition shipment from '{existing.status}' to '{payload.to}'"
+                f"Cannot transition shipment from {current.status!r} to {payload.to!r}"
             )
 
         now = datetime.now(UTC)
+        warning: str | None = None
         updates: dict[str, Any] = {"status": payload.to}
+
         if payload.to == "planned":
-            self._validate_planned_completeness(existing.model_dump())
-            self._validate_references(
-                status="planned",
-                company_id=existing.company_id,
-                truck_id=existing.truck_id,
-                driver_id=existing.driver_id,
+            warning = _validate_shipment_state(
+                session,
+                target_status="planned",
+                company_id=current.company_id,
+                truck_id=current.truck_id,
+                driver_id=current.driver_id,
+                origin=current.origin,
+                destination=current.destination,
+                temp_min_c=current.temp_min_c,
+                temp_max_c=current.temp_max_c,
+                planned_start=current.planned_start,
+                planned_end=current.planned_end,
+                check_truck_active=True,
+                check_driver_active=True,
+                require_active_company=True,
             )
         elif payload.to == "in_progress":
-            self._validate_planned_completeness(existing.model_dump())
-            self._validate_references(
-                status="in_progress",
-                company_id=existing.company_id,
-                truck_id=existing.truck_id,
-                driver_id=existing.driver_id,
+            # Lock truck then driver FOR SHARE to prevent TOCTOU race with archive (P008 rule 8)
+            assert current.company_id is not None
+            assert current.truck_id is not None
+            assert current.driver_id is not None
+            truck = truck_repository.lock_truck_for_share(
+                session, company_id=current.company_id, truck_id=current.truck_id
             )
+            if truck is None or truck.archived_at is not None:
+                plate = truck.plate if truck is not None else (current.truck_plate or "")
+                raise InvalidTransitionError(
+                    f"Cannot start shipment: truck {plate} is archived. "
+                    "Swap the truck or cancel the shipment.",
+                    details={"field": "truck_id", "truck_plate": plate},
+                )
+            driver = driver_repository.lock_driver_for_share(
+                session, company_id=current.company_id, driver_id=current.driver_id
+            )
+            if driver is None or driver.archived_at is not None:
+                name = driver.full_name if driver is not None else (current.driver_name or "")
+                raise InvalidTransitionError(
+                    f"Cannot start shipment: driver {name} is archived. "
+                    "Swap the driver or cancel the shipment.",
+                    details={"field": "driver_id", "driver_name": name},
+                )
             updates["actual_start"] = now
         elif payload.to == "completed":
-            updates["actual_end"] = now
+            actual_end = max(now, current.actual_start) if current.actual_start is not None else now
+            updates["actual_end"] = actual_end
         elif payload.to == "cancelled":
+            assert payload.reason is not None
             updates["cancel_reason"] = payload.reason
             updates["cancelled_by"] = admin_id
             updates["cancelled_at"] = now
 
-        updated = self._shipment_repo.update_shipment(
+        updated = shipment_repository.update_shipment_with_version(
+            session,
             shipment_id=shipment_id,
             expected_version=payload.version,
             updates=updates,
             now=now,
+            effective_truck_id=current.truck_id,
+            effective_driver_id=current.driver_id,
         )
-        self._activity.log(
-            action=f"shipment.{payload.to}",
-            record_type="shipment",
-            record_id=updated.id,
-            admin_id=admin_id,
-            company_id=updated.company_id,
-            details={
+
+        if payload.to == "cancelled":
+            action = "shipment.cancelled"
+            details: dict[str, Any] = {
                 "code": updated.code,
-                "from": existing.status,
-                "to": payload.to,
-                **({"reason": payload.reason} if payload.reason else {}),
-            },
+                "old_status": current.status,
+                "new_status": updated.status,
+                "reason": payload.reason,
+            }
+        else:
+            action = "shipment.status_changed"
+            details = {
+                "code": updated.code,
+                "old_status": current.status,
+                "new_status": updated.status,
+            }
+
+        activity_service.record_activity(
+            session,
+            ActivityEntryCreate(
+                action=action,
+                record_type="shipment",
+                record_id=str(updated.id),
+                admin_id=admin_id,
+                company_id=updated.company_id,
+                details=details,
+            ),
             occurred_at=now,
         )
-        return _to_response(updated)
+        session.commit()
+    except Exception:
+        session.rollback()
+        raise
+    return _to_shipment_response(updated, warning=warning)

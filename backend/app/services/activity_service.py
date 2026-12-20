@@ -1,25 +1,35 @@
-"""Activity log service with SHA-256 tamper-evident hash chain (P013, T009)."""
+"""Layer-3 service for tamper-evident SHA-256 hash-chained activity_log writing and verification."""
 
 import hashlib
 import json
 from datetime import UTC, datetime
 from typing import Any
 
-from app.repositories.protocols import ActivityRepository, AdminRepository
+from sqlalchemy.orm import Session
+
+from app.repositories import activity_repository
 from app.schemas.activity_schemas import (
     ActivityEntryCreate,
-    ActivityLogItem,
     ActivityLogListResponse,
     ActivityLogQuery,
     ActivityLogRecord,
     ChainCheckResult,
 )
 
-GENESIS_HASH = "0" * 64
+
+def format_occurred_at_iso(dt: datetime) -> str:
+    """Format ``occurred_at`` identically in UTC with microsecond precision on write and verify.
+
+    Eliminates false tamper alarms caused by non-UTC PostgreSQL session ``TimeZone``
+    settings (e.g. ``Africa/Cairo``) or ``microsecond == 0`` timestamps (tasks/T002).
+    """
+    utc_dt = dt.replace(tzinfo=UTC) if dt.tzinfo is None else dt.astimezone(UTC)
+    return utc_dt.isoformat(timespec="microseconds")
 
 
 def compute_entry_hash(
     *,
+    prev_hash: str,
     occurred_at: datetime,
     admin_id: int | None,
     action: str,
@@ -27,137 +37,137 @@ def compute_entry_hash(
     record_id: str,
     company_id: int | None,
     details: dict[str, Any],
-    prev_hash: str,
 ) -> str:
-    """Compute canonical SHA-256 hex digest linking one activity_log row to prev_hash."""
-    canonical = json.dumps(
-        {
-            "occurred_at": occurred_at.astimezone(UTC).isoformat(timespec="microseconds"),
-            "admin_id": admin_id,
-            "action": action,
-            "record_type": record_type,
-            "record_id": record_id,
-            "company_id": company_id,
-            "details": details,
-            "prev_hash": prev_hash,
-        },
+    """Compute the deterministic SHA-256 hash over the canonical JSON-array preimage."""
+    payload = json.dumps(
+        [
+            prev_hash,
+            format_occurred_at_iso(occurred_at),
+            admin_id,
+            action,
+            record_type,
+            record_id,
+            company_id,
+            details,
+        ],
         sort_keys=True,
         separators=(",", ":"),
         ensure_ascii=False,
+    ).encode("utf-8")
+    return hashlib.sha256(payload).hexdigest()
+
+
+def record_activity(
+    session: Session,
+    entry: ActivityEntryCreate,
+    *,
+    occurred_at: datetime | None = None,
+) -> ActivityLogRecord:
+    """Append one hash-chained entry in the active transaction (flushes, never commits)."""
+    if occurred_at is None:
+        timestamp = datetime.now(UTC)
+    elif occurred_at.tzinfo is None:
+        timestamp = occurred_at.replace(tzinfo=UTC)
+    else:
+        timestamp = occurred_at.astimezone(UTC)
+
+    activity_repository.acquire_activity_log_lock(session)
+    prev_hash = activity_repository.get_latest_hash(session)
+    entry_hash = compute_entry_hash(
+        prev_hash=prev_hash,
+        occurred_at=timestamp,
+        admin_id=entry.admin_id,
+        action=entry.action,
+        record_type=entry.record_type,
+        record_id=entry.record_id,
+        company_id=entry.company_id,
+        details=entry.details,
     )
-    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+    return activity_repository.insert_entry(
+        session,
+        occurred_at=timestamp,
+        admin_id=entry.admin_id,
+        action=entry.action,
+        record_type=entry.record_type,
+        record_id=entry.record_id,
+        company_id=entry.company_id,
+        details=entry.details,
+        prev_hash=prev_hash,
+        entry_hash=entry_hash,
+    )
 
 
-class ActivityService:
-    """Service layer for tamper-evident activity logging (injected repositories)."""
+def verify_log_chain(session: Session) -> ChainCheckResult:
+    """Walk every activity_log entry in ``id ASC`` order and verify chain & hash integrity."""
+    expected_prev_hash = activity_repository.GENESIS_HASH
+    row_count = 0
+    latest_hash: str | None = None
 
-    def __init__(
-        self,
-        activity_repo: ActivityRepository,
-        admin_repo: AdminRepository,
-    ) -> None:
-        self._activity_repo = activity_repo
-        self._admin_repo = admin_repo
-
-    def log(
-        self,
-        *,
-        action: str,
-        record_type: str,
-        record_id: str | int,
-        admin_id: int | None = None,
-        company_id: int | None = None,
-        details: dict[str, Any] | None = None,
-        occurred_at: datetime | None = None,
-    ) -> ActivityLogRecord:
-        entry = ActivityEntryCreate(
-            action=action,
-            record_type=record_type,
-            record_id=str(record_id),
-            admin_id=admin_id,
-            company_id=company_id,
-            details=details or {},
-        )
-        ts = (occurred_at or datetime.now(UTC)).astimezone(UTC)
-        return self._activity_repo.append_chained(
-            entry=entry,
-            occurred_at=ts,
-            genesis_hash=GENESIS_HASH,
-            compute_hash=lambda prev_hash: compute_entry_hash(
-                occurred_at=ts,
-                admin_id=entry.admin_id,
-                action=entry.action,
-                record_type=entry.record_type,
-                record_id=entry.record_id,
-                company_id=entry.company_id,
-                details=entry.details,
-                prev_hash=prev_hash,
-            ),
-        )
-
-    def verify_log_chain(self) -> ChainCheckResult:
-        rows = self._activity_repo.list_all_ordered()
-        expected_prev = GENESIS_HASH
-        latest_hash: str | None = None
-        for row in rows:
-            if row.prev_hash != expected_prev:
-                return ChainCheckResult(
-                    ok=False,
-                    row_count=len(rows),
-                    latest_hash=latest_hash,
-                    first_invalid_id=row.id,
-                    reason="prev_hash mismatch",
-                )
-            recomputed = compute_entry_hash(
-                occurred_at=row.occurred_at,
-                admin_id=row.admin_id,
-                action=row.action,
-                record_type=row.record_type,
-                record_id=row.record_id,
-                company_id=row.company_id,
-                details=row.details,
-                prev_hash=row.prev_hash,
+    for row in activity_repository.iter_entries_ordered(session):
+        if row.prev_hash != expected_prev_hash:
+            return ChainCheckResult(
+                ok=False,
+                row_count=row_count,
+                latest_hash=latest_hash,
+                first_invalid_id=row.id,
+                reason="prev_hash mismatch (missing, deleted, or reordered entry)",
             )
-            if row.hash != recomputed:
-                return ChainCheckResult(
-                    ok=False,
-                    row_count=len(rows),
-                    latest_hash=latest_hash,
-                    first_invalid_id=row.id,
-                    reason="hash mismatch",
-                )
-            expected_prev = row.hash
-            latest_hash = row.hash
-        return ChainCheckResult(ok=True, row_count=len(rows), latest_hash=latest_hash)
 
-    def list_activity_log(self, query: ActivityLogQuery) -> ActivityLogListResponse:
-        rows, total, filter_options = self._activity_repo.query(query)
-        admins_by_id = {a.id: a.full_name for a in self._admin_repo.list_all()}
-        companies_by_id: dict[int, str] = {}
-        for opt in filter_options.companies:
-            companies_by_id[opt.id] = opt.name
-
-        items = [
-            ActivityLogItem(
-                id=r.id,
-                occurred_at=r.occurred_at,
-                admin_id=r.admin_id,
-                admin_name=admins_by_id.get(r.admin_id) if r.admin_id is not None else None,
-                action=r.action,
-                record_type=r.record_type,
-                record_id=r.record_id,
-                company_id=r.company_id,
-                company_name=(
-                    companies_by_id.get(r.company_id) if r.company_id is not None else None
-                ),
-                details=r.details,
-            )
-            for r in rows
-        ]
-        return ActivityLogListResponse(
-            items=items,
-            total=total,
-            page=query.page,
-            page_size=query.page_size,
-            filter_options=filter_options,
+        expected_hash = compute_entry_hash(
+            prev_hash=row.prev_hash,
+            occurred_at=row.occurred_at,
+            admin_id=row.admin_id,
+            action=row.action,
+            record_type=row.record_type,
+            record_id=row.record_id,
+            company_id=row.company_id,
+            details=row.details,
         )
+        if row.hash != expected_hash:
+            return ChainCheckResult(
+                ok=False,
+                row_count=row_count,
+                latest_hash=latest_hash,
+                first_invalid_id=row.id,
+                reason="hash mismatch (entry payload modified)",
+            )
+
+        expected_prev_hash = row.hash
+        latest_hash = row.hash
+        row_count += 1
+
+    return ChainCheckResult(
+        ok=True,
+        row_count=row_count,
+        latest_hash=latest_hash,
+    )
+
+
+def list_activity_log(
+    session: Session,
+    *,
+    query: ActivityLogQuery,
+) -> ActivityLogListResponse:
+    """Return paginated newest-first activity log entries and complete filter dropdown options.
+
+    Strictly read-only: never writes a new activity_log entry and never mutates any table.
+    """
+    items, total = activity_repository.list_activity_log(
+        session,
+        admin_id=query.admin_id,
+        action=query.action,
+        company_id=query.company_id,
+        from_ts=query.from_ts,
+        to_ts=query.to_ts,
+        to_exclusive=query.to_exclusive,
+        page=query.page,
+        page_size=query.page_size,
+    )
+    filter_options = activity_repository.get_filter_options(session)
+    return ActivityLogListResponse(
+        items=items,
+        total=total,
+        page=query.page,
+        page_size=query.page_size,
+        filter_options=filter_options,
+    )

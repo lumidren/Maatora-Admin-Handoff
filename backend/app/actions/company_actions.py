@@ -1,19 +1,26 @@
-"""Company directory, profile, contracts, and subscriptions HTTP endpoints (P003, P004)."""
+"""Layer-2 HTTP routes for companies, company contracts, PDF downloads, and subscriptions."""
 
-from datetime import date
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, File, Form, Path, Query, Request, UploadFile
+from fastapi import APIRouter, Depends, Path, Query, Request, status
 from fastapi.responses import FileResponse
+from pydantic import ValidationError
+from sqlalchemy.orm import Session
+from starlette.concurrency import run_in_threadpool
+from starlette.datastructures import UploadFile as StarletteUploadFile
 
-from app.actions.deps import ContainerDep, CurrentAdminDep, validate_search_query
+from app.actions.auth_actions import apply_verified_session_cookie, require_admin
 from app.actions.file_upload import (
+    ValidatedPdfUpload,
     build_pdf_file_response,
     delete_stored_file_quietly,
     reject_unexpected_form_fields,
     validate_and_stream_pdf,
 )
-from app.schemas.base import MAX_BIGINT, PaginatedResponse
+from app.core.database import get_db
+from app.core.errors import ValidationFailedError
+from app.schemas.auth_schemas import VerifiedSession
+from app.schemas.base import MAX_BIGINT, MAX_INT32, PaginatedResponse
 from app.schemas.company_schemas import (
     CompanyCreate,
     CompanyListItemResponse,
@@ -24,152 +31,372 @@ from app.schemas.company_schemas import (
     ContractUpdate,
     SubscriptionResponse,
 )
+from app.services import company_service
 
 router = APIRouter(prefix="/api/v1/companies", tags=["companies"])
-_CONTRACT_FORM_KEYS = frozenset(
+
+_ALLOWED_CONTRACT_FORM_FIELDS: frozenset[str] = frozenset(
     {"number", "contractor_name", "signed_on", "starts_on", "ends_on", "pdf"}
 )
+_ALLOWED_CONTRACT_UPDATE_FIELDS: frozenset[str] = _ALLOWED_CONTRACT_FORM_FIELDS | {"version"}
+
+_CONTRACT_CREATE_OPENAPI: dict[str, Any] = {
+    "requestBody": {
+        "required": True,
+        "content": {
+            "multipart/form-data": {
+                "schema": {
+                    "type": "object",
+                    "required": ["number", "contractor_name", "signed_on", "starts_on", "pdf"],
+                    "properties": {
+                        "number": {"type": "string", "minLength": 1, "maxLength": 100},
+                        "contractor_name": {"type": "string", "minLength": 1, "maxLength": 100},
+                        "signed_on": {"type": "string", "format": "date"},
+                        "starts_on": {"type": "string", "format": "date"},
+                        "ends_on": {
+                            "anyOf": [{"type": "string", "format": "date"}, {"type": "null"}]
+                        },
+                        "pdf": {"type": "string", "format": "binary"},
+                    },
+                }
+            }
+        },
+    }
+}
+
+_CONTRACT_UPDATE_OPENAPI: dict[str, Any] = {
+    "requestBody": {
+        "required": True,
+        "content": {
+            "multipart/form-data": {
+                "schema": {
+                    "type": "object",
+                    "required": ["version"],
+                    "properties": {
+                        "version": {"type": "integer", "minimum": 1, "maximum": MAX_INT32},
+                        "number": {"type": "string", "minLength": 1, "maxLength": 100},
+                        "contractor_name": {"type": "string", "minLength": 1, "maxLength": 100},
+                        "signed_on": {"type": "string", "format": "date"},
+                        "starts_on": {"type": "string", "format": "date"},
+                        "ends_on": {
+                            "anyOf": [{"type": "string", "format": "date"}, {"type": "null"}]
+                        },
+                        "pdf": {
+                            "anyOf": [{"type": "string", "format": "binary"}, {"type": "null"}]
+                        },
+                    },
+                }
+            }
+        },
+    }
+}
 
 
-@router.post("", response_model=CompanyResponse, status_code=201)
-def create_company(
-    payload: CompanyCreate,
-    current: CurrentAdminDep,
-    container: ContainerDep,
-) -> CompanyResponse:
-    return container.companies.create_company(payload=payload, admin_id=current.admin.id)
+def _extract_optional_text(raw: Any, *, field_name: str) -> str | None:
+    if raw is None:
+        return None
+    if isinstance(raw, StarletteUploadFile):
+        raise ValidationFailedError(
+            "Validation failed",
+            details=[
+                {
+                    "loc": ["body", field_name],
+                    "msg": "Expected a text value, not a file upload",
+                    "type": "string_type",
+                }
+            ],
+        )
+    if isinstance(raw, str):
+        return raw if raw.strip() != "" else None
+    return str(raw)
+
+
+def _raise_pydantic_422(exc: ValidationError) -> None:
+    sanitized = [
+        {
+            "loc": ["body", *err["loc"]],
+            "msg": err["msg"],
+            "type": err["type"],
+        }
+        for err in exc.errors()
+    ]
+    raise ValidationFailedError("Validation failed", details=sanitized) from exc
+
+
+def _extract_optional_pdf(raw_pdf: Any) -> StarletteUploadFile | None:
+    if raw_pdf is None:
+        return None
+    if isinstance(raw_pdf, str):
+        if raw_pdf.strip() == "":
+            return None
+        raise ValidationFailedError(
+            "Validation failed",
+            details=[
+                {
+                    "loc": ["body", "pdf"],
+                    "msg": "Contract PDF must be a PDF file upload",
+                    "type": "value_error",
+                }
+            ],
+        )
+    if isinstance(raw_pdf, StarletteUploadFile):
+        # Browsers submit an empty <input type="file"> as filename="" + application/octet-stream.
+        if not (raw_pdf.filename or "").strip() and (raw_pdf.size or 0) == 0:
+            return None
+        return raw_pdf
+    return None
 
 
 @router.get("", response_model=PaginatedResponse[CompanyListItemResponse])
 def list_companies(
-    _current: CurrentAdminDep,
-    container: ContainerDep,
-    search: str | None = Query(default=None, max_length=100),
-    status: Literal["all", "active", "inactive"] = Query(default="all"),
-    page: int = Query(default=1, ge=1, le=100_000),
-    page_size: int = Query(default=25, ge=1, le=100),
+    _verified: Annotated[VerifiedSession, Depends(require_admin(refresh_sliding=True))],
+    db: Annotated[Session, Depends(get_db)],
+    search: Annotated[str | None, Query(max_length=100, pattern=r"^[^\x00]*$")] = None,
+    status_filter: Annotated[Literal["all", "active", "inactive"], Query(alias="status")] = "all",
+    page: Annotated[int, Query(ge=1, le=100_000)] = 1,
+    page_size: Annotated[int, Query(ge=1, le=100)] = 25,
 ) -> PaginatedResponse[CompanyListItemResponse]:
-    return container.companies.list_companies(
-        search=validate_search_query(search),
-        status=None if status == "all" else status,
+    """List companies sorted Active-first then A-Z with search and status filters."""
+    return company_service.list_companies(
+        db,
+        search=search,
+        status=status_filter,
         page=page,
         page_size=page_size,
     )
 
 
+@router.post("", response_model=CompanyResponse, status_code=status.HTTP_201_CREATED)
+def create_company(
+    payload: CompanyCreate,
+    verified: Annotated[VerifiedSession, Depends(require_admin(refresh_sliding=True))],
+    db: Annotated[Session, Depends(get_db)],
+) -> CompanyResponse:
+    """Create a new company profile (no contract required on create)."""
+    return company_service.create_company(db, payload=payload, admin_id=verified.admin.id)
+
+
 @router.get("/{company_id}", response_model=CompanyResponse)
 def get_company(
-    _current: CurrentAdminDep,
-    container: ContainerDep,
-    company_id: int = Path(ge=1, le=MAX_BIGINT),
+    company_id: Annotated[int, Path(ge=1, le=MAX_BIGINT)],
+    _verified: Annotated[VerifiedSession, Depends(require_admin(refresh_sliding=True))],
+    db: Annotated[Session, Depends(get_db)],
 ) -> CompanyResponse:
-    return container.companies.get_company(company_id)
+    """Return one company profile (404 ``Company not found`` if missing)."""
+    return company_service.get_company(db, company_id=company_id)
 
 
 @router.patch("/{company_id}", response_model=CompanyResponse)
 def update_company(
-    payload: CompanyUpdate,
-    current: CurrentAdminDep,
-    container: ContainerDep,
-    company_id: int = Path(ge=1, le=MAX_BIGINT),
-) -> CompanyResponse:
-    return container.companies.update_company(
-        company_id=company_id, payload=payload, admin_id=current.admin.id
-    )
-
-
-@router.post("/{company_id}/contracts", response_model=ContractResponse, status_code=201)
-async def upload_contract(
-    request: Request,
-    current: CurrentAdminDep,
-    container: ContainerDep,
     company_id: Annotated[int, Path(ge=1, le=MAX_BIGINT)],
-    number: Annotated[str, Form()],
-    contractor_name: Annotated[str, Form()],
-    signed_on: Annotated[date, Form()],
-    starts_on: Annotated[date, Form()],
-    pdf: Annotated[UploadFile, File()],
-    ends_on: Annotated[str | None, Form()] = None,
-) -> ContractResponse:
-    form = await request.form()
-    reject_unexpected_form_fields(form.keys(), allowed_keys=_CONTRACT_FORM_KEYS)
-    normalized_ends_on = None if ends_on is None or ends_on.strip() == "" else ends_on
-    payload = ContractCreate.model_validate(
-        {
-            "number": number,
-            "contractor_name": contractor_name,
-            "signed_on": signed_on,
-            "starts_on": starts_on,
-            "ends_on": normalized_ends_on,
-        }
+    payload: CompanyUpdate,
+    verified: Annotated[VerifiedSession, Depends(require_admin(refresh_sliding=True))],
+    db: Annotated[Session, Depends(get_db)],
+) -> CompanyResponse:
+    """Partially update a company profile or Active/Inactive status with optimistic locking."""
+    return company_service.update_company(
+        db,
+        company_id=company_id,
+        payload=payload,
+        admin_id=verified.admin.id,
     )
-    uploaded = await validate_and_stream_pdf(pdf)
-    registered_file = False
+
+
+@router.get("/{company_id}/contracts", response_model=PaginatedResponse[ContractResponse])
+def list_contracts(
+    company_id: Annotated[int, Path(ge=1, le=MAX_BIGINT)],
+    _verified: Annotated[VerifiedSession, Depends(require_admin(refresh_sliding=True))],
+    db: Annotated[Session, Depends(get_db)],
+    page: Annotated[int, Query(ge=1, le=100_000)] = 1,
+    page_size: Annotated[int, Query(ge=1, le=100)] = 25,
+) -> PaginatedResponse[ContractResponse]:
+    """List one company's contracts newest-first."""
+    return company_service.list_contracts(
+        db,
+        company_id=company_id,
+        page=page,
+        page_size=page_size,
+    )
+
+
+@router.post(
+    "/{company_id}/contracts",
+    response_model=ContractResponse,
+    status_code=status.HTTP_201_CREATED,
+    openapi_extra=_CONTRACT_CREATE_OPENAPI,
+)
+async def add_contract(
+    company_id: Annotated[int, Path(ge=1, le=MAX_BIGINT)],
+    request: Request,
+    verified: Annotated[VerifiedSession, Depends(require_admin(refresh_sliding=True))],
+    db: Annotated[Session, Depends(get_db)],
+) -> ContractResponse:
+    """Upload a mandatory PDF (<= 10 MB) and create a company contract atomically."""
+    # Verify company exists BEFORE touching disk (tasks/T004 step 4).
+    await run_in_threadpool(company_service.get_company, db, company_id=company_id)
+    # Close read transaction before streaming upload body so connection is not idle in transaction.
+    await run_in_threadpool(db.rollback)
+
+    form = await request.form()
     try:
-        container.companies.register_stored_file(
-            file_id=uploaded.file_id,
-            original_name=uploaded.original_name,
-            content_type=uploaded.content_type,
-            size_bytes=uploaded.size_bytes,
-            admin_id=current.admin.id,
-        )
-        registered_file = True
-        return container.companies.create_contract(
+        reject_unexpected_form_fields(form.keys(), allowed_keys=_ALLOWED_CONTRACT_FORM_FIELDS)
+
+        raw_pdf = form.get("pdf")
+        if not isinstance(raw_pdf, StarletteUploadFile):
+            raise ValidationFailedError(
+                "Validation failed",
+                details=[
+                    {
+                        "loc": ["body", "pdf"],
+                        "msg": "Contract PDF is required",
+                        "type": "missing",
+                    }
+                ],
+            )
+
+        ends_on_val = _extract_optional_text(form.get("ends_on"), field_name="ends_on")
+        try:
+            contract_payload = ContractCreate.model_validate(
+                {
+                    "number": form.get("number"),
+                    "contractor_name": form.get("contractor_name"),
+                    "signed_on": form.get("signed_on"),
+                    "starts_on": form.get("starts_on"),
+                    "ends_on": ends_on_val,
+                }
+            )
+        except ValidationError as exc:
+            sanitized = [
+                {
+                    "loc": ["body", *err["loc"]],
+                    "msg": err["msg"],
+                    "type": err["type"],
+                }
+                for err in exc.errors()
+            ]
+            raise ValidationFailedError("Validation failed", details=sanitized) from exc
+
+        saved_pdf = await validate_and_stream_pdf(raw_pdf)
+    finally:
+        await form.close()
+
+    try:
+        return await run_in_threadpool(
+            company_service.add_contract,
+            db,
             company_id=company_id,
-            payload=payload,
-            pdf_file_id=uploaded.file_id,
-            admin_id=current.admin.id,
+            payload=contract_payload,
+            file_id=saved_pdf.file_id,
+            original_name=saved_pdf.original_name,
+            content_type=saved_pdf.content_type,
+            size_bytes=saved_pdf.size_bytes,
+            admin_id=verified.admin.id,
         )
     except Exception:
-        if registered_file:
-            container.companies.delete_stored_file(uploaded.file_id)
-        delete_stored_file_quietly(uploaded.disk_path)
+        await run_in_threadpool(delete_stored_file_quietly, saved_pdf.disk_path)
         raise
 
 
-@router.get("/{company_id}/contracts", response_model=list[ContractResponse])
-def list_contracts(
-    _current: CurrentAdminDep,
-    container: ContainerDep,
-    company_id: int = Path(ge=1, le=MAX_BIGINT),
-) -> list[ContractResponse]:
-    return container.companies.list_contracts(company_id)
-
-
-@router.patch("/{company_id}/contracts/{contract_id}", response_model=ContractResponse)
-def update_contract(
-    payload: ContractUpdate,
-    current: CurrentAdminDep,
-    container: ContainerDep,
-    company_id: int = Path(ge=1, le=MAX_BIGINT),
-    contract_id: int = Path(ge=1, le=MAX_BIGINT),
+@router.patch(
+    "/{company_id}/contracts/{contract_id}",
+    response_model=ContractResponse,
+    openapi_extra=_CONTRACT_UPDATE_OPENAPI,
+)
+async def update_contract(
+    company_id: Annotated[int, Path(ge=1, le=MAX_BIGINT)],
+    contract_id: Annotated[int, Path(ge=1, le=MAX_BIGINT)],
+    request: Request,
+    verified: Annotated[VerifiedSession, Depends(require_admin(refresh_sliding=True))],
+    db: Annotated[Session, Depends(get_db)],
 ) -> ContractResponse:
-    return container.companies.update_contract(
+    """Edit a company contract via multipart/form-data with optional replacement PDF."""
+    # Verify contract belongs to company before writing any replacement PDF to disk.
+    await run_in_threadpool(
+        company_service.get_contract_pdf_meta,
+        db,
         company_id=company_id,
         contract_id=contract_id,
-        payload=payload,
-        admin_id=current.admin.id,
     )
+    # Close read transaction before streaming upload body so connection is not idle in transaction.
+    await run_in_threadpool(db.rollback)
+
+    form = await request.form()
+    saved_pdf: ValidatedPdfUpload | None = None
+    try:
+        reject_unexpected_form_fields(form.keys(), allowed_keys=_ALLOWED_CONTRACT_UPDATE_FIELDS)
+
+        raw_data: dict[str, Any] = {}
+        for key in ("version", "number", "contractor_name", "signed_on", "starts_on"):
+            if key in form:
+                raw_data[key] = form.get(key)
+        if "ends_on" in form:
+            raw_data["ends_on"] = _extract_optional_text(form.get("ends_on"), field_name="ends_on")
+
+        try:
+            contract_payload = ContractUpdate.model_validate(raw_data)
+        except ValidationError as exc:
+            _raise_pydantic_422(exc)
+            raise AssertionError("unreachable") from exc
+
+        pdf_upload = _extract_optional_pdf(form.get("pdf"))
+        if pdf_upload is not None:
+            saved_pdf = await validate_and_stream_pdf(pdf_upload)
+    finally:
+        await form.close()
+
+    try:
+        return await run_in_threadpool(
+            company_service.update_contract,
+            db,
+            company_id=company_id,
+            contract_id=contract_id,
+            payload=contract_payload,
+            admin_id=verified.admin.id,
+            new_pdf_file_id=saved_pdf.file_id if saved_pdf else None,
+            new_pdf_original_name=saved_pdf.original_name if saved_pdf else None,
+            new_pdf_content_type=saved_pdf.content_type if saved_pdf else None,
+            new_pdf_size_bytes=saved_pdf.size_bytes if saved_pdf else None,
+        )
+    except Exception:
+        if saved_pdf is not None:
+            await run_in_threadpool(delete_stored_file_quietly, saved_pdf.disk_path)
+        raise
 
 
 @router.get("/{company_id}/contracts/{contract_id}/pdf")
-def download_contract_pdf(
-    _current: CurrentAdminDep,
-    container: ContainerDep,
-    company_id: int = Path(ge=1, le=MAX_BIGINT),
-    contract_id: int = Path(ge=1, le=MAX_BIGINT),
+def get_contract_pdf(
+    company_id: Annotated[int, Path(ge=1, le=MAX_BIGINT)],
+    contract_id: Annotated[int, Path(ge=1, le=MAX_BIGINT)],
+    verified: Annotated[VerifiedSession, Depends(require_admin(refresh_sliding=True))],
+    db: Annotated[Session, Depends(get_db)],
 ) -> FileResponse:
-    contract = container.companies.get_contract(company_id=company_id, contract_id=contract_id)
-    return build_pdf_file_response(
-        file_id=contract.pdf_file_id,
-        original_name=contract.pdf_original_name,
+    """Stream a company contract's PDF inline with hardened headers and sliding cookie refresh."""
+    stored_file = company_service.get_contract_pdf_meta(
+        db,
+        company_id=company_id,
+        contract_id=contract_id,
     )
+    file_resp = build_pdf_file_response(
+        file_id=stored_file.id,
+        original_name=stored_file.original_name,
+        fallback_filename="contract.pdf",
+    )
+    apply_verified_session_cookie(file_resp, verified)
+    return file_resp
 
 
-@router.get("/{company_id}/subscriptions", response_model=list[SubscriptionResponse])
+@router.get("/{company_id}/subscriptions", response_model=PaginatedResponse[SubscriptionResponse])
 def list_subscriptions(
-    _current: CurrentAdminDep,
-    container: ContainerDep,
-    company_id: int = Path(ge=1, le=MAX_BIGINT),
-) -> list[SubscriptionResponse]:
-    return container.companies.list_subscriptions(company_id)
+    company_id: Annotated[int, Path(ge=1, le=MAX_BIGINT)],
+    _verified: Annotated[VerifiedSession, Depends(require_admin(refresh_sliding=True))],
+    db: Annotated[Session, Depends(get_db)],
+    page: Annotated[int, Query(ge=1, le=100_000)] = 1,
+    page_size: Annotated[int, Query(ge=1, le=100)] = 25,
+) -> PaginatedResponse[SubscriptionResponse]:
+    """Return read-only paginated company subscriptions (P004 rules 3, 5, 6)."""
+    return company_service.list_subscriptions(
+        db,
+        company_id=company_id,
+        page=page,
+        page_size=page_size,
+    )

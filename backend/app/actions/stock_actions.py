@@ -1,41 +1,40 @@
-"""Device stock, purchases, installations, and company alerts HTTP endpoints (P007, P009, P014)."""
+"""Layer-2 HTTP routes for hardware purchases (with receipt PDFs) and device stock."""
 
-from datetime import date
-from typing import Annotated
-from uuid import UUID
+from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, File, Form, Path, Query, Request, UploadFile
+from fastapi import APIRouter, Depends, Path, Query, Request, status
 from fastapi.responses import FileResponse
+from pydantic import ValidationError
+from sqlalchemy.orm import Session
+from starlette.concurrency import run_in_threadpool
+from starlette.datastructures import UploadFile as StarletteUploadFile
 
-from app.actions.deps import ContainerDep, CurrentAdminDep, validate_search_query
+from app.actions.auth_actions import apply_verified_session_cookie, require_admin
 from app.actions.file_upload import (
+    ValidatedPdfUpload,
     build_pdf_file_response,
     delete_stored_file_quietly,
     reject_unexpected_form_fields,
     validate_and_stream_pdf,
 )
-from app.core.errors import NotFoundError
-from app.schemas.alert_schemas import AlertAcknowledgeRequest, AlertResponse, AlertStatusFilter
-from app.schemas.base import MAX_BIGINT, PaginatedResponse
-from app.schemas.installation_schemas import (
-    DeviceInstallRequest,
-    DeviceRemoveRequest,
-    InstallationRecord,
-    InstallationResponse,
-)
+from app.core.database import get_db
+from app.core.errors import ValidationFailedError
+from app.schemas.auth_schemas import VerifiedSession
+from app.schemas.base import MAX_BIGINT, MAX_INT32, PaginatedResponse
 from app.schemas.stock_schemas import (
     DeviceCreate,
     DeviceResponse,
-    DeviceStatus,
     DeviceUpdate,
     MarkFaultRequest,
     PurchaseCreate,
     PurchaseResponse,
     PurchaseUpdate,
 )
+from app.services import stock_service
 
-router = APIRouter(prefix="/api/v1", tags=["stock-devices-alerts"])
-_PURCHASE_FORM_KEYS = frozenset(
+router = APIRouter(prefix="/api/v1", tags=["stock"])
+
+_ALLOWED_PURCHASE_CREATE_FIELDS: frozenset[str] = frozenset(
     {
         "purchased_on",
         "model",
@@ -47,260 +46,387 @@ _PURCHASE_FORM_KEYS = frozenset(
         "receipt",
     }
 )
+_ALLOWED_PURCHASE_UPDATE_FIELDS: frozenset[str] = _ALLOWED_PURCHASE_CREATE_FIELDS | {"version"}
+
+_PURCHASE_CREATE_OPENAPI: dict[str, Any] = {
+    "requestBody": {
+        "required": True,
+        "content": {
+            "multipart/form-data": {
+                "schema": {
+                    "type": "object",
+                    "required": ["purchased_on", "model", "quantity", "bought_by", "received_by"],
+                    "properties": {
+                        "purchased_on": {"type": "string", "format": "date"},
+                        "model": {"type": "string", "minLength": 1, "maxLength": 100},
+                        "quantity": {"type": "integer", "minimum": 1, "maximum": MAX_INT32},
+                        "bought_by": {"type": "string", "minLength": 1, "maxLength": 100},
+                        "received_by": {"type": "string", "minLength": 1, "maxLength": 100},
+                        "supplier": {
+                            "anyOf": [
+                                {"type": "string", "minLength": 1, "maxLength": 100},
+                                {"type": "null"},
+                            ]
+                        },
+                        "total_cost": {"anyOf": [{"type": "string"}, {"type": "null"}]},
+                        "receipt": {
+                            "anyOf": [{"type": "string", "format": "binary"}, {"type": "null"}]
+                        },
+                    },
+                }
+            }
+        },
+    }
+}
+
+_PURCHASE_UPDATE_OPENAPI: dict[str, Any] = {
+    "requestBody": {
+        "required": True,
+        "content": {
+            "multipart/form-data": {
+                "schema": {
+                    "type": "object",
+                    "required": ["version"],
+                    "properties": {
+                        "version": {"type": "integer", "minimum": 1, "maximum": MAX_INT32},
+                        "purchased_on": {"type": "string", "format": "date"},
+                        "model": {"type": "string", "minLength": 1, "maxLength": 100},
+                        "quantity": {"type": "integer", "minimum": 1, "maximum": MAX_INT32},
+                        "bought_by": {"type": "string", "minLength": 1, "maxLength": 100},
+                        "received_by": {"type": "string", "minLength": 1, "maxLength": 100},
+                        "supplier": {
+                            "anyOf": [
+                                {"type": "string", "minLength": 1, "maxLength": 100},
+                                {"type": "null"},
+                            ]
+                        },
+                        "total_cost": {"anyOf": [{"type": "string"}, {"type": "null"}]},
+                        "receipt": {
+                            "anyOf": [{"type": "string", "format": "binary"}, {"type": "null"}]
+                        },
+                    },
+                }
+            }
+        },
+    }
+}
 
 
-# ---- Purchases (P009) ----
-
-
-@router.post("/purchases", response_model=PurchaseResponse, status_code=201)
-async def create_purchase(
-    request: Request,
-    current: CurrentAdminDep,
-    container: ContainerDep,
-    purchased_on: Annotated[date, Form()],
-    model: Annotated[str, Form()],
-    quantity: Annotated[int, Form()],
-    bought_by: Annotated[str, Form()],
-    received_by: Annotated[str, Form()],
-    supplier: Annotated[str | None, Form()] = None,
-    total_cost: Annotated[str | None, Form()] = None,
-    receipt: Annotated[UploadFile | None, File()] = None,
-) -> PurchaseResponse:
-    form = await request.form()
-    reject_unexpected_form_fields(form.keys(), allowed_keys=_PURCHASE_FORM_KEYS)
-    normalized_supplier = None if supplier is None or supplier.strip() == "" else supplier
-    normalized_cost = None if total_cost is None or total_cost.strip() == "" else total_cost
-    payload = PurchaseCreate.model_validate(
-        {
-            "purchased_on": purchased_on,
-            "model": model,
-            "quantity": quantity,
-            "bought_by": bought_by,
-            "received_by": received_by,
-            "supplier": normalized_supplier,
-            "total_cost": normalized_cost,
-        }
-    )
-    receipt_file_id: UUID | None = None
-    uploaded_path = None
-    registered_file = False
-    has_receipt = receipt is not None and bool((receipt.filename or "").strip())
-    if has_receipt and receipt is not None:
-        uploaded = await validate_and_stream_pdf(receipt)
-        uploaded_path = uploaded.disk_path
-        receipt_file_id = uploaded.file_id
-    try:
-        if receipt_file_id is not None and has_receipt and receipt is not None:
-            container.companies.register_stored_file(
-                file_id=receipt_file_id,
-                original_name=uploaded.original_name,
-                content_type=uploaded.content_type,
-                size_bytes=uploaded.size_bytes,
-                admin_id=current.admin.id,
-            )
-            registered_file = True
-        return container.stock.create_purchase(
-            payload=payload,
-            receipt_file_id=receipt_file_id,
-            admin_id=current.admin.id,
+def _coerce_optional_str(value: Any, *, field_name: str) -> str | None:
+    if value is None:
+        return None
+    if isinstance(value, StarletteUploadFile):
+        raise ValidationFailedError(
+            "Validation failed",
+            details=[
+                {
+                    "loc": ["body", field_name],
+                    "msg": "Expected a text value, not a file upload",
+                    "type": "string_type",
+                }
+            ],
         )
-    except Exception:
-        if registered_file and receipt_file_id is not None:
-            container.companies.delete_stored_file(receipt_file_id)
-        if uploaded_path is not None:
-            delete_stored_file_quietly(uploaded_path)
-        raise
+    if isinstance(value, str):
+        return value if value.strip() != "" else None
+    return str(value)
+
+
+def _raise_pydantic_422(exc: ValidationError) -> None:
+    sanitized = [
+        {
+            "loc": ["body", *err["loc"]],
+            "msg": err["msg"],
+            "type": err["type"],
+        }
+        for err in exc.errors()
+    ]
+    raise ValidationFailedError("Validation failed", details=sanitized) from exc
+
+
+def _extract_optional_receipt(raw_receipt: Any) -> StarletteUploadFile | None:
+    if raw_receipt is None:
+        return None
+    if isinstance(raw_receipt, str):
+        if raw_receipt.strip() == "":
+            return None
+        raise ValidationFailedError(
+            "Validation failed",
+            details=[
+                {
+                    "loc": ["body", "receipt"],
+                    "msg": "Receipt must be a PDF file upload",
+                    "type": "value_error",
+                }
+            ],
+        )
+    if isinstance(raw_receipt, StarletteUploadFile):
+        # Browsers submit an empty <input type="file"> as filename="" + application/octet-stream.
+        if not (raw_receipt.filename or "").strip() and (raw_receipt.size or 0) == 0:
+            return None
+        return raw_receipt
+    return None
 
 
 @router.get("/purchases", response_model=PaginatedResponse[PurchaseResponse])
 def list_purchases(
-    _current: CurrentAdminDep,
-    container: ContainerDep,
-    search: str | None = Query(default=None, max_length=100),
-    page: int = Query(default=1, ge=1, le=100_000),
-    page_size: int = Query(default=25, ge=1, le=100),
+    _verified: Annotated[VerifiedSession, Depends(require_admin(refresh_sliding=True))],
+    db: Annotated[Session, Depends(get_db)],
+    search: Annotated[str | None, Query(max_length=100, pattern=r"^[^\x00]*$")] = None,
+    page: Annotated[int, Query(ge=1, le=100_000)] = 1,
+    page_size: Annotated[int, Query(ge=1, le=100)] = 25,
 ) -> PaginatedResponse[PurchaseResponse]:
-    return container.stock.list_purchases(
-        search=validate_search_query(search), page=page, page_size=page_size
-    )
+    """List hardware purchases newest-first."""
+    return stock_service.list_purchases(db, search=search, page=page, page_size=page_size)
 
 
-@router.patch("/purchases/{purchase_id}", response_model=PurchaseResponse)
-def update_purchase(
-    payload: PurchaseUpdate,
-    current: CurrentAdminDep,
-    container: ContainerDep,
-    purchase_id: int = Path(ge=1, le=MAX_BIGINT),
+@router.post(
+    "/purchases",
+    response_model=PurchaseResponse,
+    status_code=status.HTTP_201_CREATED,
+    responses={422: {"description": "Validation Error"}},
+    openapi_extra=_PURCHASE_CREATE_OPENAPI,
+)
+async def create_purchase(
+    request: Request,
+    verified: Annotated[VerifiedSession, Depends(require_admin(refresh_sliding=True))],
+    db: Annotated[Session, Depends(get_db)],
 ) -> PurchaseResponse:
-    return container.stock.update_purchase(
-        purchase_id=purchase_id, payload=payload, admin_id=current.admin.id
-    )
+    """Record a single-model purchase via multipart/form-data with optional receipt PDF."""
+    # Close auth read transaction before streaming upload body so connection is not idle in tx.
+    await run_in_threadpool(db.rollback)
+    form = await request.form()
+    saved_pdf: ValidatedPdfUpload | None = None
+    try:
+        reject_unexpected_form_fields(form.keys(), allowed_keys=_ALLOWED_PURCHASE_CREATE_FIELDS)
+
+        try:
+            payload = PurchaseCreate.model_validate(
+                {
+                    "purchased_on": form.get("purchased_on"),
+                    "model": form.get("model"),
+                    "quantity": form.get("quantity"),
+                    "bought_by": form.get("bought_by"),
+                    "received_by": form.get("received_by"),
+                    "supplier": _coerce_optional_str(form.get("supplier"), field_name="supplier"),
+                    "total_cost": _coerce_optional_str(
+                        form.get("total_cost"), field_name="total_cost"
+                    ),
+                }
+            )
+        except ValidationError as exc:
+            _raise_pydantic_422(exc)
+            raise AssertionError("unreachable") from exc
+
+        receipt_upload = _extract_optional_receipt(form.get("receipt"))
+        if receipt_upload is not None:
+            saved_pdf = await validate_and_stream_pdf(receipt_upload)
+    finally:
+        await form.close()
+
+    try:
+        return await run_in_threadpool(
+            stock_service.create_purchase,
+            db,
+            payload=payload,
+            admin_id=verified.admin.id,
+            receipt_file_id=saved_pdf.file_id if saved_pdf else None,
+            receipt_original_name=saved_pdf.original_name if saved_pdf else None,
+            receipt_content_type=saved_pdf.content_type if saved_pdf else None,
+            receipt_size_bytes=saved_pdf.size_bytes if saved_pdf else None,
+        )
+    except Exception:
+        if saved_pdf is not None:
+            await run_in_threadpool(delete_stored_file_quietly, saved_pdf.disk_path)
+        raise
+
+
+@router.get("/purchases/{purchase_id}", response_model=PurchaseResponse)
+def get_purchase(
+    purchase_id: Annotated[int, Path(ge=1, le=MAX_BIGINT)],
+    _verified: Annotated[VerifiedSession, Depends(require_admin(refresh_sliding=True))],
+    db: Annotated[Session, Depends(get_db)],
+) -> PurchaseResponse:
+    """Return one hardware purchase."""
+    return stock_service.get_purchase(db, purchase_id=purchase_id)
+
+
+@router.patch(
+    "/purchases/{purchase_id}",
+    response_model=PurchaseResponse,
+    openapi_extra=_PURCHASE_UPDATE_OPENAPI,
+)
+async def update_purchase(
+    purchase_id: Annotated[int, Path(ge=1, le=MAX_BIGINT)],
+    request: Request,
+    verified: Annotated[VerifiedSession, Depends(require_admin(refresh_sliding=True))],
+    db: Annotated[Session, Depends(get_db)],
+) -> PurchaseResponse:
+    """Edit a hardware purchase via multipart/form-data with optional replacement receipt PDF."""
+    # Verify purchase exists before writing any replacement PDF to disk.
+    await run_in_threadpool(stock_service.get_purchase, db, purchase_id=purchase_id)
+    # Close read transaction before streaming upload body so connection is not idle in transaction.
+    await run_in_threadpool(db.rollback)
+
+    form = await request.form()
+    saved_pdf: ValidatedPdfUpload | None = None
+    try:
+        reject_unexpected_form_fields(form.keys(), allowed_keys=_ALLOWED_PURCHASE_UPDATE_FIELDS)
+
+        raw_data: dict[str, Any] = {}
+        for key in ("version", "purchased_on", "model", "quantity", "bought_by", "received_by"):
+            if key in form:
+                raw_data[key] = form.get(key)
+        for opt_key in ("supplier", "total_cost"):
+            if opt_key in form:
+                raw_data[opt_key] = _coerce_optional_str(form.get(opt_key), field_name=opt_key)
+
+        try:
+            payload = PurchaseUpdate.model_validate(raw_data)
+        except ValidationError as exc:
+            _raise_pydantic_422(exc)
+            raise AssertionError("unreachable") from exc
+
+        receipt_upload = _extract_optional_receipt(form.get("receipt"))
+        if receipt_upload is not None:
+            saved_pdf = await validate_and_stream_pdf(receipt_upload)
+    finally:
+        await form.close()
+
+    try:
+        return await run_in_threadpool(
+            stock_service.update_purchase,
+            db,
+            purchase_id=purchase_id,
+            payload=payload,
+            admin_id=verified.admin.id,
+            new_receipt_file_id=saved_pdf.file_id if saved_pdf else None,
+            new_receipt_original_name=saved_pdf.original_name if saved_pdf else None,
+            new_receipt_content_type=saved_pdf.content_type if saved_pdf else None,
+            new_receipt_size_bytes=saved_pdf.size_bytes if saved_pdf else None,
+        )
+    except Exception:
+        if saved_pdf is not None:
+            await run_in_threadpool(delete_stored_file_quietly, saved_pdf.disk_path)
+        raise
 
 
 @router.get("/purchases/{purchase_id}/receipt")
-def download_purchase_receipt(
-    _current: CurrentAdminDep,
-    container: ContainerDep,
-    purchase_id: int = Path(ge=1, le=MAX_BIGINT),
+def get_purchase_receipt(
+    purchase_id: Annotated[int, Path(ge=1, le=MAX_BIGINT)],
+    verified: Annotated[VerifiedSession, Depends(require_admin(refresh_sliding=True))],
+    db: Annotated[Session, Depends(get_db)],
 ) -> FileResponse:
-    purchase = container.stock.get_purchase(purchase_id)
-    if purchase.receipt_file_id is None or purchase.receipt_original_name is None:
-        raise NotFoundError("Purchase has no receipt PDF")
-    return build_pdf_file_response(
-        file_id=purchase.receipt_file_id,
-        original_name=purchase.receipt_original_name,
+    """Stream a purchase's receipt PDF inline with hardened headers and cookie refresh."""
+    stored = stock_service.get_purchase_receipt_meta(db, purchase_id=purchase_id)
+    file_resp = build_pdf_file_response(
+        file_id=stored.id,
+        original_name=stored.original_name,
         fallback_filename="receipt.pdf",
     )
-
-
-# ---- Devices (P009) ----
-
-
-@router.post("/devices", response_model=DeviceResponse, status_code=201)
-def create_device(
-    payload: DeviceCreate,
-    current: CurrentAdminDep,
-    container: ContainerDep,
-) -> DeviceResponse:
-    return container.stock.create_device(payload=payload, admin_id=current.admin.id)
+    apply_verified_session_cookie(file_resp, verified)
+    return file_resp
 
 
 @router.get("/devices", response_model=PaginatedResponse[DeviceResponse])
 def list_devices(
-    _current: CurrentAdminDep,
-    container: ContainerDep,
-    status: Annotated[DeviceStatus | None, Query()] = None,
-    include_archived: Annotated[bool, Query()] = False,
-    search: Annotated[str | None, Query(max_length=100)] = None,
+    _verified: Annotated[VerifiedSession, Depends(require_admin(refresh_sliding=True))],
+    db: Annotated[Session, Depends(get_db)],
+    search: Annotated[str | None, Query(max_length=100, pattern=r"^[^\x00]*$")] = None,
+    status_filter: Annotated[
+        Literal["all", "in_stock", "installed", "fault", "archived"], Query(alias="status")
+    ] = "all",
+    show_archived: bool = False,
     page: Annotated[int, Query(ge=1, le=100_000)] = 1,
     page_size: Annotated[int, Query(ge=1, le=100)] = 25,
 ) -> PaginatedResponse[DeviceResponse]:
-    return container.stock.list_devices(
-        status=status,
-        include_archived=include_archived,
-        search=validate_search_query(search),
+    """List devices (All devices / Fault devices / Show archived)."""
+    return stock_service.list_devices(
+        db,
+        search=search,
+        status=status_filter,
+        show_archived=show_archived,
         page=page,
         page_size=page_size,
     )
+
+
+@router.post("/devices", response_model=DeviceResponse, status_code=status.HTTP_201_CREATED)
+def register_device(
+    payload: DeviceCreate,
+    verified: Annotated[VerifiedSession, Depends(require_admin(refresh_sliding=True))],
+    db: Annotated[Session, Depends(get_db)],
+) -> DeviceResponse:
+    """Register one physical device from a purchase batch."""
+    return stock_service.register_device(db, payload=payload, admin_id=verified.admin.id)
+
+
+@router.get("/devices/{device_id}", response_model=DeviceResponse)
+def get_device(
+    device_id: Annotated[int, Path(ge=1, le=MAX_BIGINT)],
+    _verified: Annotated[VerifiedSession, Depends(require_admin(refresh_sliding=True))],
+    db: Annotated[Session, Depends(get_db)],
+) -> DeviceResponse:
+    """Return one device."""
+    return stock_service.get_device(db, device_id=device_id)
 
 
 @router.patch("/devices/{device_id}", response_model=DeviceResponse)
 def update_device(
+    device_id: Annotated[int, Path(ge=1, le=MAX_BIGINT)],
     payload: DeviceUpdate,
-    current: CurrentAdminDep,
-    container: ContainerDep,
-    device_id: int = Path(ge=1, le=MAX_BIGINT),
+    verified: Annotated[VerifiedSession, Depends(require_admin(refresh_sliding=True))],
+    db: Annotated[Session, Depends(get_db)],
 ) -> DeviceResponse:
-    return container.stock.update_device(
-        device_id=device_id, payload=payload, admin_id=current.admin.id
+    """Edit device code or serial_number with optimistic version locking."""
+    return stock_service.update_device(
+        db,
+        device_id=device_id,
+        payload=payload,
+        admin_id=verified.admin.id,
     )
 
 
 @router.post("/devices/{device_id}/mark-fault", response_model=DeviceResponse)
-def mark_device_fault(
+def mark_fault(
+    device_id: Annotated[int, Path(ge=1, le=MAX_BIGINT)],
     payload: MarkFaultRequest,
-    current: CurrentAdminDep,
-    container: ContainerDep,
-    device_id: int = Path(ge=1, le=MAX_BIGINT),
+    verified: Annotated[VerifiedSession, Depends(require_admin(refresh_sliding=True))],
+    db: Annotated[Session, Depends(get_db)],
 ) -> DeviceResponse:
-    return container.stock.mark_fault(
-        device_id=device_id, payload=payload, admin_id=current.admin.id
+    """Mark a device Fault (with fault_on and required fault_note)."""
+    return stock_service.mark_fault(
+        db,
+        device_id=device_id,
+        payload=payload,
+        admin_id=verified.admin.id,
     )
 
 
 @router.post("/devices/{device_id}/mark-repaired", response_model=DeviceResponse)
-def mark_device_repaired(
-    current: CurrentAdminDep,
-    container: ContainerDep,
-    device_id: int = Path(ge=1, le=MAX_BIGINT),
+def mark_repaired(
+    device_id: Annotated[int, Path(ge=1, le=MAX_BIGINT)],
+    verified: Annotated[VerifiedSession, Depends(require_admin(refresh_sliding=True))],
+    db: Annotated[Session, Depends(get_db)],
 ) -> DeviceResponse:
-    return container.stock.mark_repaired(device_id=device_id, admin_id=current.admin.id)
+    """Return a Fault device to In stock and clear fault_on/fault_note."""
+    return stock_service.mark_repaired(db, device_id=device_id, admin_id=verified.admin.id)
 
 
-@router.post("/devices/{device_id}/archive", response_model=DeviceResponse)
+@router.delete("/devices/{device_id}", response_model=DeviceResponse)
 def archive_device(
-    current: CurrentAdminDep,
-    container: ContainerDep,
-    device_id: int = Path(ge=1, le=MAX_BIGINT),
+    device_id: Annotated[int, Path(ge=1, le=MAX_BIGINT)],
+    verified: Annotated[VerifiedSession, Depends(require_admin(refresh_sliding=True))],
+    db: Annotated[Session, Depends(get_db)],
 ) -> DeviceResponse:
-    return container.stock.archive_device(device_id=device_id, admin_id=current.admin.id)
+    """Archive an In stock or Fault device (refuses Installed with 409 DEVICE_INSTALLED)."""
+    return stock_service.archive_device(db, device_id=device_id, admin_id=verified.admin.id)
 
 
-# ---- Installations (P007) ----
-
-
-@router.post("/devices/{device_id}/install", response_model=InstallationRecord, status_code=201)
-def install_device(
-    payload: DeviceInstallRequest,
-    current: CurrentAdminDep,
-    container: ContainerDep,
-    device_id: int = Path(ge=1, le=MAX_BIGINT),
-) -> InstallationRecord:
-    return container.installations.install_device(
-        device_id=device_id, payload=payload, admin_id=current.admin.id
-    )
-
-
-@router.post("/devices/{device_id}/remove", response_model=InstallationRecord)
-def remove_device(
-    payload: DeviceRemoveRequest,
-    current: CurrentAdminDep,
-    container: ContainerDep,
-    device_id: int = Path(ge=1, le=MAX_BIGINT),
-) -> InstallationRecord:
-    return container.installations.remove_device(
-        device_id=device_id, payload=payload, admin_id=current.admin.id
-    )
-
-
-@router.get(
-    "/companies/{company_id}/devices", response_model=PaginatedResponse[InstallationResponse]
-)
-def list_company_devices(
-    _current: CurrentAdminDep,
-    container: ContainerDep,
-    company_id: int = Path(ge=1, le=MAX_BIGINT),
-    active_only: bool = Query(default=False),
-    page: int = Query(default=1, ge=1, le=100_000),
-    page_size: int = Query(default=25, ge=1, le=100),
-) -> PaginatedResponse[InstallationResponse]:
-    return container.installations.list_company_installations(
-        company_id=company_id,
-        active_only=active_only,
-        page=page,
-        page_size=page_size,
-    )
-
-
-# ---- Alerts (P014) ----
-
-
-@router.get("/companies/{company_id}/alerts", response_model=PaginatedResponse[AlertResponse])
-def list_company_alerts(
-    _current: CurrentAdminDep,
-    container: ContainerDep,
-    company_id: Annotated[int, Path(ge=1, le=MAX_BIGINT)],
-    status: Annotated[AlertStatusFilter, Query()] = "open",
-    page: Annotated[int, Query(ge=1, le=100_000)] = 1,
-    page_size: Annotated[int, Query(ge=1, le=100)] = 25,
-) -> PaginatedResponse[AlertResponse]:
-    return container.alerts.list_company_alerts(
-        company_id=company_id,
-        status=status,
-        page=page,
-        page_size=page_size,
-    )
-
-
-@router.post("/alerts/{alert_id}/acknowledge", response_model=AlertResponse)
-def acknowledge_alert(
-    current: CurrentAdminDep,
-    container: ContainerDep,
-    alert_id: int = Path(ge=1, le=MAX_BIGINT),
-    payload: AlertAcknowledgeRequest | None = None,
-) -> AlertResponse:
-    return container.alerts.acknowledge_alert(
-        alert_id=alert_id,
-        admin_id=current.admin.id,
-        company_id=payload.company_id if payload else None,
-    )
+@router.post("/devices/{device_id}/restore", response_model=DeviceResponse)
+def restore_device(
+    device_id: Annotated[int, Path(ge=1, le=MAX_BIGINT)],
+    verified: Annotated[VerifiedSession, Depends(require_admin(refresh_sliding=True))],
+    db: Annotated[Session, Depends(get_db)],
+) -> DeviceResponse:
+    """Restore an Archived device back to In stock."""
+    return stock_service.restore_device(db, device_id=device_id, admin_id=verified.admin.id)

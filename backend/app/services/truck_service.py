@@ -1,7 +1,9 @@
-"""Company trucks service with constructor DI (P005)."""
+"""Layer-3 service for per-company truck management (P005, P013)."""
 
 from datetime import UTC, datetime
 from typing import Any
+
+from sqlalchemy.orm import Session
 
 from app.core.errors import (
     ConfirmRequiredError,
@@ -10,215 +12,289 @@ from app.core.errors import (
     InvalidTransitionError,
     NotFoundError,
 )
-from app.repositories.protocols import (
-    CompanyRepository,
-    InstallationRepository,
-    ShipmentRepository,
-    TruckRepository,
+from app.repositories import (
+    company_repository,
+    installation_repository,
+    shipment_repository,
+    truck_repository,
 )
-from app.schemas.activity_schemas import build_field_diff
+from app.schemas.activity_schemas import ActivityEntryCreate, build_field_diff
 from app.schemas.base import PaginatedResponse
+from app.schemas.shipment_schemas import OpenShipmentSummary
 from app.schemas.truck_schemas import TruckCreate, TruckRecord, TruckResponse, TruckUpdate
-from app.services.activity_service import ActivityService
+from app.services import activity_service
+
+_TRUCK_DIFF_FIELDS: tuple[str, ...] = ("plate", "model", "note")
 
 
-def _to_response(rec: TruckRecord) -> TruckResponse:
+def _to_truck_response(record: TruckRecord) -> TruckResponse:
     return TruckResponse(
-        id=rec.id,
-        company_id=rec.company_id,
-        plate=rec.plate,
-        model=rec.model,
-        note=rec.note,
-        archived_at=rec.archived_at,
-        version=rec.version,
-        created_at=rec.created_at,
-        updated_at=rec.updated_at,
+        id=record.id,
+        company_id=record.company_id,
+        plate=record.plate,
+        model=record.model,
+        note=record.note,
+        archived_at=record.archived_at,
+        version=record.version,
+        created_at=record.created_at,
+        updated_at=record.updated_at,
     )
 
 
-class TruckService:
-    """Service layer for company trucks."""
+def _require_company(session: Session, company_id: int) -> None:
+    if company_repository.get_company_by_id(session, company_id) is None:
+        raise NotFoundError("Company not found")
 
-    def __init__(
-        self,
-        truck_repo: TruckRepository,
-        company_repo: CompanyRepository,
-        installation_repo: InstallationRepository,
-        shipment_repo: ShipmentRepository,
-        activity_service: ActivityService,
-    ) -> None:
-        self._truck_repo = truck_repo
-        self._company_repo = company_repo
-        self._installation_repo = installation_repo
-        self._shipment_repo = shipment_repo
-        self._activity = activity_service
 
-    def create_truck(
-        self, *, company_id: int, payload: TruckCreate, admin_id: int
-    ) -> TruckResponse:
-        if self._company_repo.get_by_id(company_id) is None:
-            raise NotFoundError("Company not found")
-        now = datetime.now(UTC)
-        rec = self._truck_repo.create_truck(
+def _has_active_device_installation(session: Session, truck_id: int) -> bool:
+    """Return True if ``truck_id`` currently has an active installed device (P005 rule 6)."""
+    return installation_repository.get_active_by_truck(session, truck_id) is not None
+
+
+def _find_open_shipment_for_truck(session: Session, truck_id: int) -> OpenShipmentSummary | None:
+    """Return the Planned/In Progress shipment holding ``truck_id``, if any (P005 rule 4)."""
+    return shipment_repository.find_open_shipment_for_truck(session, truck_id)
+
+
+def list_trucks(
+    session: Session,
+    *,
+    company_id: int,
+    search: str | None = None,
+    show_archived: bool = False,
+    page: int = 1,
+    page_size: int = 25,
+) -> PaginatedResponse[TruckResponse]:
+    """Return paginated trucks for one company."""
+    _require_company(session, company_id)
+    records, total = truck_repository.list_trucks(
+        session,
+        company_id=company_id,
+        search=search,
+        show_archived=show_archived,
+        page=page,
+        page_size=page_size,
+    )
+    return PaginatedResponse[TruckResponse](
+        items=[_to_truck_response(row) for row in records],
+        total=total,
+        page=page,
+        page_size=page_size,
+    )
+
+
+def create_truck(
+    session: Session,
+    *,
+    company_id: int,
+    payload: TruckCreate,
+    admin_id: int,
+) -> TruckResponse:
+    """Create a truck under ``company_id`` and log ``truck.created`` atomically."""
+    _require_company(session, company_id)
+    try:
+        created = truck_repository.create_truck(
+            session,
             company_id=company_id,
             plate=payload.plate,
             model=payload.model,
             note=payload.note,
-            now=now,
         )
-        self._activity.log(
-            action="truck.created",
-            record_type="truck",
-            record_id=rec.id,
-            admin_id=admin_id,
-            company_id=company_id,
-            details={"plate": rec.plate, "model": rec.model},
-            occurred_at=now,
+        activity_service.record_activity(
+            session,
+            ActivityEntryCreate(
+                action="truck.created",
+                record_type="truck",
+                record_id=str(created.id),
+                admin_id=admin_id,
+                company_id=company_id,
+                details={
+                    "plate": created.plate,
+                    "model": created.model,
+                    "note": created.note,
+                },
+            ),
         )
-        return _to_response(rec)
+        session.commit()
+    except Exception:
+        session.rollback()
+        raise
+    return _to_truck_response(created)
 
-    def get_truck(self, *, company_id: int, truck_id: int) -> TruckResponse:
-        rec = self._truck_repo.get_by_id(company_id=company_id, truck_id=truck_id)
-        if rec is None:
+
+def update_truck(
+    session: Session,
+    *,
+    company_id: int,
+    truck_id: int,
+    payload: TruckUpdate,
+    admin_id: int,
+) -> TruckResponse:
+    """Update an active truck with optimistic ``version`` locking and field-diff logging."""
+    _require_company(session, company_id)
+    try:
+        current = truck_repository.lock_truck_for_update(
+            session, company_id=company_id, truck_id=truck_id
+        )
+        if current is None:
             raise NotFoundError("Truck not found")
-        return _to_response(rec)
-
-    def list_trucks(
-        self,
-        *,
-        company_id: int,
-        search: str | None = None,
-        include_archived: bool = False,
-        page: int = 1,
-        page_size: int = 25,
-    ) -> PaginatedResponse[TruckResponse]:
-        if self._company_repo.get_by_id(company_id) is None:
-            raise NotFoundError("Company not found")
-        rows, total = self._truck_repo.list_trucks(
-            company_id=company_id,
-            search=search,
-            include_archived=include_archived,
-            page=page,
-            page_size=page_size,
-        )
-        return PaginatedResponse(
-            items=[_to_response(r) for r in rows],
-            total=total,
-            page=page,
-            page_size=page_size,
-        )
-
-    def update_truck(
-        self,
-        *,
-        company_id: int,
-        truck_id: int,
-        payload: TruckUpdate,
-        admin_id: int,
-    ) -> TruckResponse:
-        existing = self._truck_repo.get_by_id(company_id=company_id, truck_id=truck_id)
-        if existing is None:
-            raise NotFoundError("Truck not found")
-        if existing.version != payload.version:
+        if current.version != payload.version:
             raise EditConflictError()
-        fields = payload.model_fields_set - {"version"}
-        updates: dict[str, Any] = {f: getattr(payload, f) for f in fields}
-        before = {f: getattr(existing, f) for f in updates}
-        diff = build_field_diff(before, updates)
+        if current.archived_at is not None:
+            raise InvalidTransitionError(
+                "Archived trucks cannot be edited. Restore the truck first."
+            )
+
+        provided_fields = payload.model_fields_set - {"version"}
+        updates: dict[str, Any] = {
+            field_name: getattr(payload, field_name)
+            for field_name in provided_fields
+            if field_name in _TRUCK_DIFF_FIELDS
+        }
+
+        before_map = {field: getattr(current, field) for field in _TRUCK_DIFF_FIELDS}
+        after_map = {**before_map, **updates}
+        diff = build_field_diff(before_map, after_map)
         if not diff:
-            return _to_response(existing)
+            session.rollback()
+            return _to_truck_response(current)
+
         now = datetime.now(UTC)
-        updated = self._truck_repo.update_truck(
+        updated = truck_repository.update_truck_with_version(
+            session,
             company_id=company_id,
             truck_id=truck_id,
             expected_version=payload.version,
             updates=updates,
             now=now,
         )
-        self._activity.log(
-            action="truck.updated",
-            record_type="truck",
-            record_id=updated.id,
-            admin_id=admin_id,
-            company_id=company_id,
-            details={"changes": diff},
+
+        activity_service.record_activity(
+            session,
+            ActivityEntryCreate(
+                action="truck.updated",
+                record_type="truck",
+                record_id=str(updated.id),
+                admin_id=admin_id,
+                company_id=company_id,
+                details={"changes": diff},
+            ),
             occurred_at=now,
         )
-        return _to_response(updated)
+        session.commit()
+    except Exception:
+        session.rollback()
+        raise
+    return _to_truck_response(updated)
 
-    def archive_truck(
-        self,
-        *,
-        company_id: int,
-        truck_id: int,
-        version: int,
-        confirm: bool,
-        admin_id: int,
-    ) -> TruckResponse:
-        existing = self._truck_repo.get_by_id(company_id=company_id, truck_id=truck_id)
-        if existing is None:
+
+def archive_truck(
+    session: Session,
+    *,
+    company_id: int,
+    truck_id: int,
+    admin_id: int,
+    confirm: bool = False,
+) -> TruckResponse:
+    """Soft-delete (archive) a truck with installed-device and active-shipment guard hooks."""
+    _require_company(session, company_id)
+    try:
+        current = truck_repository.lock_truck_for_update(
+            session, company_id=company_id, truck_id=truck_id
+        )
+        if current is None:
             raise NotFoundError("Truck not found")
-        if existing.archived_at is not None:
+        if current.archived_at is not None:
             raise InvalidTransitionError("Truck is already archived")
-        if self._installation_repo.get_active_by_truck(truck_id) is not None:
-            raise DeviceInstalledError("Remove the installed device before archiving this truck")
-        open_shipment = self._shipment_repo.find_open_shipment_for_truck(truck_id)
+
+        if _has_active_device_installation(session, truck_id):
+            raise DeviceInstalledError("Remove the installed device before deleting this truck.")
+
+        open_shipment = _find_open_shipment_for_truck(session, truck_id)
         if open_shipment is not None and not confirm:
+            status_label = "Planned" if open_shipment.status == "planned" else "In Progress"
             raise ConfirmRequiredError(
-                f"This truck is on {open_shipment.status} shipment {open_shipment.code}. "
-                "Confirm to archive it anyway.",
+                f"Are you sure? Shipment {open_shipment.code} is {status_label}.",
                 details={
                     "shipment_id": open_shipment.id,
                     "shipment_code": open_shipment.code,
                     "shipment_status": open_shipment.status,
                 },
             )
-        now = datetime.now(UTC)
-        archived = self._truck_repo.archive_truck(
-            company_id=company_id,
-            truck_id=truck_id,
-            expected_version=version,
-            admin_id=admin_id,
-            now=now,
-        )
-        self._activity.log(
-            action="truck.archived",
-            record_type="truck",
-            record_id=archived.id,
-            admin_id=admin_id,
-            company_id=company_id,
-            details={"plate": archived.plate},
-            occurred_at=now,
-        )
-        return _to_response(archived)
 
-    def restore_truck(
-        self,
-        *,
-        company_id: int,
-        truck_id: int,
-        version: int,
-        admin_id: int,
-    ) -> TruckResponse:
-        existing = self._truck_repo.get_by_id(company_id=company_id, truck_id=truck_id)
-        if existing is None:
-            raise NotFoundError("Truck not found")
-        if existing.archived_at is None:
-            raise InvalidTransitionError("Truck is already active")
         now = datetime.now(UTC)
-        restored = self._truck_repo.restore_truck(
+        archived = truck_repository.archive_truck(
+            session,
             company_id=company_id,
             truck_id=truck_id,
-            expected_version=version,
+            admin_id=admin_id,
             now=now,
         )
-        self._activity.log(
-            action="truck.restored",
-            record_type="truck",
-            record_id=restored.id,
-            admin_id=admin_id,
-            company_id=company_id,
-            details={"plate": restored.plate},
+        archive_details: dict[str, Any] = {"plate": archived.plate, "confirmed": confirm}
+        if open_shipment is not None:
+            archive_details["open_shipment"] = {
+                "id": open_shipment.id,
+                "code": open_shipment.code,
+                "status": open_shipment.status,
+            }
+        activity_service.record_activity(
+            session,
+            ActivityEntryCreate(
+                action="truck.archived",
+                record_type="truck",
+                record_id=str(archived.id),
+                admin_id=admin_id,
+                company_id=company_id,
+                details=archive_details,
+            ),
             occurred_at=now,
         )
-        return _to_response(restored)
+        session.commit()
+    except Exception:
+        session.rollback()
+        raise
+    return _to_truck_response(archived)
+
+
+def restore_truck(
+    session: Session,
+    *,
+    company_id: int,
+    truck_id: int,
+    admin_id: int,
+) -> TruckResponse:
+    """Restore an archived truck (fails with 409 ALREADY_EXISTS if plate is taken)."""
+    _require_company(session, company_id)
+    try:
+        current = truck_repository.lock_truck_for_update(
+            session, company_id=company_id, truck_id=truck_id
+        )
+        if current is None:
+            raise NotFoundError("Truck not found")
+        if current.archived_at is None:
+            raise InvalidTransitionError("Truck is already active")
+
+        now = datetime.now(UTC)
+        restored = truck_repository.restore_truck(
+            session,
+            company_id=company_id,
+            truck_id=truck_id,
+            now=now,
+        )
+        activity_service.record_activity(
+            session,
+            ActivityEntryCreate(
+                action="truck.restored",
+                record_type="truck",
+                record_id=str(restored.id),
+                admin_id=admin_id,
+                company_id=company_id,
+                details={"plate": restored.plate},
+            ),
+            occurred_at=now,
+        )
+        session.commit()
+    except Exception:
+        session.rollback()
+        raise
+    return _to_truck_response(restored)
