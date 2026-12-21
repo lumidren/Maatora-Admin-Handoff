@@ -11,12 +11,13 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app import cli
-from app.repositories import activity_repository
+from app.repositories.postgres import PostgresActivityRepository
 from app.schemas.plate import normalize_plate, validate_egyptian_plate
-from app.services import activity_service, truck_service
+from app.services.container import ServiceContainer
+from app.services.truck_service import TruckService
 
 ORIGIN_HEADERS = {"Origin": "http://localhost:5173"}
-SHARED_PLATES_FIXTURE = Path(__file__).resolve().parents[2] / "shared" / "fixtures" / "plates.json"
+SHARED_PLATES_FIXTURE = Path(__file__).resolve().parents[3] / "shared" / "fixtures" / "plates.json"
 
 
 def _login_admin(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -251,7 +252,7 @@ def test_truck_patch_optimistic_locking_diffs_and_archived_guard(
     assert stale.json()["error"]["code"] == "EDIT_CONFLICT"
 
     # Activity log captured exact changed-only diff with company_id
-    entries = list(activity_repository.iter_entries_ordered(db_session))
+    entries = list(PostgresActivityRepository(db_session).iter_entries_ordered())
     update_entries = [entry for entry in entries if entry.action == "truck.updated"]
     assert len(update_entries) == 1
     assert update_entries[0].company_id == company_a
@@ -297,22 +298,22 @@ def test_truck_archive_restore_plate_collision_and_guard_hooks(
     ).json()
 
     # Guard hook: installed device refuses archive with 409 DEVICE_INSTALLED
-    monkeypatch.setattr(truck_service, "_has_active_device_installation", lambda _s, _tid: True)
+    monkeypatch.setattr(TruckService, "_has_active_device_installation", lambda _self, _tid: True)
     dev_blocked = client.delete(
         f"/api/v1/companies/{company_a}/trucks/{truck['id']}",
         headers=ORIGIN_HEADERS,
     )
     assert dev_blocked.status_code == 409
     assert dev_blocked.json()["error"]["code"] == "DEVICE_INSTALLED"
-    monkeypatch.setattr(truck_service, "_has_active_device_installation", lambda _s, _tid: False)
+    monkeypatch.setattr(TruckService, "_has_active_device_installation", lambda _self, _tid: False)
 
     # Guard hook: active shipment requires confirm=true (409 CONFIRM_REQUIRED)
     from app.schemas.shipment_schemas import OpenShipmentSummary
 
     monkeypatch.setattr(
-        truck_service,
+        TruckService,
         "_find_open_shipment_for_truck",
-        lambda _s, _tid: OpenShipmentSummary(id=42, code="S-142", status="planned"),
+        lambda _self, _tid: OpenShipmentSummary(id=42, code="S-142", status="planned"),
     )
     need_confirm = client.delete(
         f"/api/v1/companies/{company_a}/trucks/{truck['id']}",
@@ -334,7 +335,7 @@ def test_truck_archive_restore_plate_collision_and_guard_hooks(
     )
     assert confirmed.status_code == 200
     assert confirmed.json()["archived_at"] is not None
-    monkeypatch.setattr(truck_service, "_find_open_shipment_for_truck", lambda _s, _tid: None)
+    monkeypatch.setattr(TruckService, "_find_open_shipment_for_truck", lambda _self, _tid: None)
 
     # Archiving an already-archived truck returns 409 INVALID_TRANSITION
     double_arch = client.delete(
@@ -457,7 +458,7 @@ def test_truck_90_day_cleanup_cli_removes_old_archived_and_preserves_chain(
 
     # truck.removed_for_good logged with admin_id = NULL and company_id set; hash chain valid
     db_session.expire_all()
-    entries = list(activity_repository.iter_entries_ordered(db_session))
+    entries = list(PostgresActivityRepository(db_session).iter_entries_ordered())
     removed_entries = [entry for entry in entries if entry.action == "truck.removed_for_good"]
     assert len(removed_entries) == 1
     assert removed_entries[0].admin_id is None
@@ -465,6 +466,6 @@ def test_truck_90_day_cleanup_cli_removes_old_archived_and_preserves_chain(
     assert removed_entries[0].record_id == str(old_truck["id"])
     assert removed_entries[0].details == {"plate": "م100"}
 
-    chain = activity_service.verify_log_chain(db_session)
+    chain = ServiceContainer.postgres(db_session).activity.verify_log_chain()
     assert chain.ok is True
     assert chain.row_count == len(entries)

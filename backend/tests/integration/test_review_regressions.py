@@ -16,11 +16,11 @@ from app.core.auth import create_access_token
 from app.core.errors import AlreadyExistsError, ValidationFailedError
 from app.core.settings import get_settings
 from app.main import BodySizeAndUploadAuthMiddleware, CsrfOriginMiddleware, app
-from app.repositories import auth_repository, company_repository
+from app.repositories.postgres import PostgresAdminRepository, PostgresCompanyRepository
 from app.schemas.activity_schemas import ActivityEntryCreate
 from app.schemas.company_schemas import CompanyCreate
 from app.schemas.stock_schemas import cairo_today
-from app.services import activity_service, company_service
+from app.services.container import ServiceContainer
 
 ORIGIN_HEADERS = {"Origin": "http://localhost:5173"}
 VALID_PDF_BYTES = b"%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\n%%EOF\n"
@@ -111,7 +111,7 @@ def test_unauthenticated_401_and_bearer_auth_gating(
         )
         == 0
     )
-    admin = auth_repository.get_admin_by_email(db_session, "bearer@maatora.com")
+    admin = PostgresAdminRepository(db_session).get_admin_by_email("bearer@maatora.com")
     assert admin is not None
     token, _, _ = create_access_token(admin_id=admin.id)
 
@@ -348,8 +348,7 @@ def test_activity_log_extreme_dates_dst_field_loc_and_sign_out(
 
     # Cairo DST transition day (2026-04-24) and aware ISO-8601 filtering.
     dst_ts = datetime(2026, 4, 24, 10, 0, 0, tzinfo=UTC)
-    activity_service.record_activity(
-        db_session,
+    ServiceContainer.postgres(db_session).activity.record_activity(
         ActivityEntryCreate(
             action="truck.created",
             record_type="truck",
@@ -412,7 +411,7 @@ def test_service_rollback_keeps_session_reusable_and_check_violation_is_422(
         )
         == 0
     )
-    admin = auth_repository.get_admin_by_email(db_session, "svc@maatora.com")
+    admin = PostgresAdminRepository(db_session).get_admin_by_email("svc@maatora.com")
     assert admin is not None
 
     payload = CompanyCreate(
@@ -424,20 +423,23 @@ def test_service_rollback_keeps_session_reusable_and_check_violation_is_422(
         contact_email="n@unique.eg",
         contact_address="Alexandria",
     )
-    first = company_service.create_company(db_session, payload=payload, admin_id=admin.id)
+    first = ServiceContainer.postgres(db_session).companies.create_company(
+        payload=payload, admin_id=admin.id
+    )
 
     # Duplicate raises AlreadyExistsError and rolls back db_session cleanly.
     with pytest.raises(AlreadyExistsError):
-        company_service.create_company(db_session, payload=payload, admin_id=admin.id)
+        ServiceContainer.postgres(db_session).companies.create_company(
+            payload=payload, admin_id=admin.id
+        )
 
     # Same db_session immediately works for the next query/mutation without manual rollback.
-    fetched = company_service.get_company(db_session, company_id=first.id)
+    fetched = ServiceContainer.postgres(db_session).companies.get_company(company_id=first.id)
     assert fetched.name == "Unique Co"
 
     # Direct repository CheckViolation translates to 422 ValidationFailedError.
     with pytest.raises(ValidationFailedError):
-        company_repository.create_company(
-            db_session,
+        PostgresCompanyRepository(db_session).create_company(
             name="",  # violates companies_name_check
             contract_signed_on=cairo_today(),
             contract_starts_on=cairo_today(),

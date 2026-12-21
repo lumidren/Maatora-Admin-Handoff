@@ -8,8 +8,8 @@ from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
 from app import cli
-from app.repositories import activity_repository
-from app.services import activity_service
+from app.repositories.postgres import PostgresActivityRepository
+from app.services.container import ServiceContainer
 
 ORIGIN_HEADERS = {"Origin": "http://localhost:5173"}
 
@@ -235,12 +235,12 @@ def test_start_complete_cancel_and_invalid_transitions(
 
     # Verify activity log entries and hash chain
     db_session.expire_all()
-    entries = list(activity_repository.iter_entries_ordered(db_session))
+    entries = list(PostgresActivityRepository(db_session).iter_entries_ordered())
     cancel_logs = [e for e in entries if e.action == "shipment.cancelled"]
     assert len(cancel_logs) == 2
     assert cancel_logs[0].details["reason"] == "Customer postponed delivery"
     assert cancel_logs[0].company_id == co
-    chain = activity_service.verify_log_chain(db_session)
+    chain = ServiceContainer.postgres(db_session).activity.verify_log_chain()
     assert chain.ok is True
 
 
@@ -387,12 +387,12 @@ def test_busy_truck_driver_archive_confirm_archived_start_guard_and_in_progress_
 
     # Verify activity log diff & hash chain integrity
     db_session.expire_all()
-    entries = list(activity_repository.iter_entries_ordered(db_session))
+    entries = list(PostgresActivityRepository(db_session).iter_entries_ordered())
     swap_logs = [e for e in entries if e.action == "shipment.updated"]
     assert any(
         "driver_id" in e.details.get("changes", {})
         and e.details["changes"]["driver_id"] == {"old": d1, "new": d2}
         for e in swap_logs
     )
-    chain = activity_service.verify_log_chain(db_session)
+    chain = ServiceContainer.postgres(db_session).activity.verify_log_chain()
     assert chain.ok is True

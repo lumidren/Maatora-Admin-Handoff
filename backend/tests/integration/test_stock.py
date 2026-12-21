@@ -17,14 +17,14 @@ from app import cli
 from app.core.database import get_session_factory
 from app.core.errors import InvalidTransitionError
 from app.core.settings import get_settings
-from app.repositories import activity_repository, auth_repository
+from app.repositories.postgres import PostgresActivityRepository, PostgresAdminRepository
 from app.schemas.stock_schemas import DeviceCreate, PurchaseCreate, cairo_today
-from app.services import activity_service, stock_service
+from app.services.container import ServiceContainer
 
 ORIGIN_HEADERS = {"Origin": "http://localhost:5173"}
 VALID_PDF_BYTES = b"%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\n%%EOF\n"
 SHARED_PURCHASES_FIXTURE = (
-    Path(__file__).resolve().parents[2] / "shared" / "fixtures" / "purchases.json"
+    Path(__file__).resolve().parents[3] / "shared" / "fixtures" / "purchases.json"
 )
 
 
@@ -251,8 +251,7 @@ def test_device_registration_concurrency_model_check_and_quantity_floor(
     def _register_concurrent(idx: int) -> str:
         session = get_session_factory()()
         try:
-            stock_service.register_device(
-                session,
+            ServiceContainer.postgres(session).stock.register_device(
                 payload=DeviceCreate(
                     purchase_id=pid,
                     code=f"MT-CONC-{idx}",
@@ -283,7 +282,7 @@ def test_device_registration_concurrency_model_check_and_quantity_floor(
     # Verify purchase list reports registered_count == 2.
     plist = client.get("/api/v1/purchases").json()
     assert plist["items"][0]["registered_count"] == 2
-    assert auth_repository.get_admin_by_id(db_session, admin_id) is not None
+    assert PostgresAdminRepository(db_session).get_admin_by_id(admin_id) is not None
 
 
 def test_device_lifecycle_fault_repair_archive_restore_installed_guard_and_diffs(
@@ -402,7 +401,7 @@ def test_device_lifecycle_fault_repair_archive_restore_installed_guard_and_diffs
     assert edited.status_code == 200
     dev_updates = [
         r
-        for r in activity_repository.iter_entries_ordered(db_session)
+        for r in PostgresActivityRepository(db_session).iter_entries_ordered()
         if r.action == "device.updated"
     ]
     assert len(dev_updates) == 1
@@ -417,7 +416,7 @@ def test_device_lifecycle_fault_repair_archive_restore_installed_guard_and_diffs
     assert arch_inst.status_code == 409
     assert arch_inst.json()["error"]["code"] == "DEVICE_INSTALLED"
 
-    assert activity_service.verify_log_chain(db_session).ok is True
+    assert ServiceContainer.postgres(db_session).activity.verify_log_chain().ok is True
 
 
 def test_shared_purchase_fixtures() -> None:

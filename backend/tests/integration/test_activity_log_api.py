@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from app import cli
 from app.schemas.activity_schemas import ActivityEntryCreate
-from app.services import activity_service
+from app.services.container import ServiceContainer
 
 ORIGIN_HEADERS = {"Origin": "http://localhost:5173"}
 
@@ -156,8 +156,7 @@ def test_activity_log_filters_admin_action_company_26th_and_cairo_date_range(
             company_26_id = resp.json()["id"]
 
     # Two entries straddling Cairo midnight (2026-12-10T22:30Z = 2026-12-11 00:30 Cairo).
-    activity_service.record_activity(
-        db_session,
+    ServiceContainer.postgres(db_session).activity.record_activity(
         ActivityEntryCreate(
             action="truck.updated",
             record_type="truck",
@@ -168,8 +167,7 @@ def test_activity_log_filters_admin_action_company_26th_and_cairo_date_range(
         ),
         occurred_at=datetime(2026, 12, 10, 21, 30, 0, tzinfo=UTC),  # 2026-12-10 23:30 Cairo
     )
-    activity_service.record_activity(
-        db_session,
+    ServiceContainer.postgres(db_session).activity.record_activity(
         ActivityEntryCreate(
             action="truck.updated",
             record_type="truck",

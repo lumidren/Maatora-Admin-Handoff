@@ -14,9 +14,9 @@ from sqlalchemy.orm import Session
 from app import cli
 from app.core.database import get_session_factory
 from app.core.errors import AlreadyBookedError
-from app.repositories import activity_repository
+from app.repositories.postgres import PostgresActivityRepository
 from app.schemas.shipment_schemas import ShipmentCreate
-from app.services import activity_service, shipment_service
+from app.services.container import ServiceContainer
 
 ORIGIN_HEADERS = {"Origin": "http://localhost:5173"}
 
@@ -220,8 +220,8 @@ def test_draft_planned_lifecycle_inactive_warning_company_change_and_lists(
 
     # Hash chain intact & maatora_app cannot DELETE shipments
     db_session.expire_all()
-    entries = list(activity_repository.iter_entries_ordered(db_session))
-    chain = activity_service.verify_log_chain(db_session)
+    entries = list(PostgresActivityRepository(db_session).iter_entries_ordered())
+    chain = ServiceContainer.postgres(db_session).activity.verify_log_chain()
     assert chain.ok is True
     assert chain.row_count == len(entries)
 
@@ -286,8 +286,7 @@ def test_shipment_validation_and_concurrent_truck_booking(
         s = session_factory()
         try:
             barrier.wait(timeout=5)
-            created = shipment_service.create_shipment(
-                s,
+            created = ServiceContainer.postgres(s).shipments.create_shipment(
                 payload=ShipmentCreate(
                     status="planned",
                     company_id=company_a,

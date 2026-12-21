@@ -3,7 +3,7 @@
 import ast
 from pathlib import Path
 
-APP_ROOT = Path(__file__).resolve().parents[1] / "app"
+APP_ROOT = Path(__file__).resolve().parents[2] / "app"
 
 _ALLOWED_CORE_BY_LAYER: dict[str, frozenset[str]] = {
     "actions": frozenset(
@@ -163,6 +163,48 @@ def check_source_for_layer_violations(source: str, rel_path: Path) -> list[str]:
     return violations
 
 
+# Dependency-injection rules on top of the layers: services see only the repository
+# Protocols; the composition root is the one services module that may build concrete
+# repositories; the contracts and the in-memory side never touch SQLAlchemy or models.
+_COMPOSITION_ROOT = Path("services/container.py")
+_SERVICE_FORBIDDEN_PREFIXES: tuple[str, ...] = (
+    "sqlalchemy",
+    "app.models",
+    "app.core.database",
+    "app.repositories.postgres",
+    "app.repositories.inmemory",
+    "app.repositories.query_utils",
+)
+_DB_FREE_REPOSITORY_PARTS: tuple[tuple[str, ...], ...] = (
+    ("repositories", "protocols.py"),
+    ("repositories", "inmemory"),
+)
+_DB_PREFIXES: tuple[str, ...] = ("sqlalchemy", "psycopg", "app.models", "app.core.database")
+
+
+def _matches(module: str, prefixes: tuple[str, ...]) -> bool:
+    return any(module == prefix or module.startswith(f"{prefix}.") for prefix in prefixes)
+
+
+def check_source_for_di_violations(source: str, rel_path: Path) -> list[str]:
+    """Return dependency-injection rule violations for one module under ``app/``."""
+    violations: list[str] = []
+    imports = _extract_imported_modules(source, str(rel_path))
+    parts = rel_path.parts
+    if parts and parts[0] == "services" and rel_path != _COMPOSITION_ROOT:
+        for lineno, module in imports:
+            if _matches(module, _SERVICE_FORBIDDEN_PREFIXES):
+                violations.append(
+                    f"{rel_path}:{lineno}: services depend on repository Protocols only, "
+                    f"not '{module}' (wire concrete classes in {_COMPOSITION_ROOT})"
+                )
+    if any(parts[: len(prefix)] == prefix for prefix in _DB_FREE_REPOSITORY_PARTS):
+        for lineno, module in imports:
+            if _matches(module, _DB_PREFIXES):
+                violations.append(f"{rel_path}:{lineno}: must stay database-free, not '{module}'")
+    return violations
+
+
 def check_directory_for_layer_violations(app_root: Path = APP_ROOT) -> list[str]:
     """Scan all Python modules under ``app/`` and return every layer violation."""
     violations: list[str] = []
@@ -170,6 +212,7 @@ def check_directory_for_layer_violations(app_root: Path = APP_ROOT) -> list[str]
         rel_path = py_file.relative_to(app_root)
         source = py_file.read_text(encoding="utf-8")
         violations.extend(check_source_for_layer_violations(source, rel_path))
+        violations.extend(check_source_for_di_violations(source, rel_path))
     return violations
 
 
@@ -204,19 +247,19 @@ def test_layer_checker_allows_valid_intra_layer_and_allowlisted_core_imports() -
         (
             Path("actions/truck_actions.py"),
             "from app.actions import file_upload\n"
-            "from app.services import truck_service\n"
+            "from app.services.container import ServiceContainer\n"
             "from app.schemas.base import PaginationParams\n"
             "from app.core.database import get_db\n"
             "from app.core.auth import require_admin\n",
         ),
         (
             Path("services/truck_service.py"),
-            "from app.services import activity_service\n"
-            "from app.repositories import truck_repository\n"
+            "from app.services.activity_service import ActivityService\n"
+            "from app.repositories.protocols import TruckRepository, UnitOfWork\n"
             "from app.core.errors import EditConflictError\n",
         ),
         (
-            Path("repositories/truck_repository.py"),
+            Path("repositories/postgres/truck.py"),
             "from app.repositories.query_utils import escape_ilike\n"
             "from app.models import truck\n"
             "from app.core.database import Base\n"
@@ -225,3 +268,24 @@ def test_layer_checker_allows_valid_intra_layer_and_allowlisted_core_imports() -
     ]
     for rel_path, source in valid_cases:
         assert check_source_for_layer_violations(source, rel_path) == []
+        assert check_source_for_di_violations(source, rel_path) == []
+
+
+def test_di_checker_rejects_concrete_storage_outside_the_composition_root() -> None:
+    """Services may not reach past the Protocols; contracts and RAM repos stay DB-free."""
+    forbidden_cases = [
+        (Path("services/truck_service.py"), "from sqlalchemy.orm import Session\n"),
+        (Path("services/truck_service.py"), "from app.repositories.postgres import X\n"),
+        (Path("services/truck_service.py"), "from app.repositories.inmemory.store import S\n"),
+        (Path("services/truck_service.py"), "from app.core.database import get_db\n"),
+        (Path("repositories/protocols.py"), "from sqlalchemy.orm import Session\n"),
+        (Path("repositories/inmemory/truck.py"), "from app.models.truck import Truck\n"),
+    ]
+    for rel_path, source in forbidden_cases:
+        assert check_source_for_di_violations(source, rel_path), f"{rel_path}: {source!r}"
+    root_source = (
+        "from sqlalchemy.orm import Session\n"
+        "from app.repositories.postgres import PostgresTruckRepository\n"
+        "from app.repositories.inmemory.store import InMemoryStore\n"
+    )
+    assert check_source_for_di_violations(root_source, Path("services/container.py")) == []

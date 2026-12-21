@@ -11,9 +11,9 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app import cli
-from app.repositories import live_repository
+from app.repositories.postgres import PostgresTelemetryRepository
 from app.schemas.live_schemas import TelemetryReadingCreate
-from app.services import activity_stats_service
+from app.services.container import ServiceContainer
 
 ORIGIN_HEADERS = {"Origin": "http://localhost:5173"}
 CAIRO_TZ = ZoneInfo("Africa/Cairo")
@@ -143,8 +143,8 @@ def test_empty_company_404_and_cairo_7_day_window(
 
     # Frozen on 11 Dec 2026 Cairo -> window is 5 Dec 2026 to 11 Dec 2026
     dec11_cairo = datetime(2026, 12, 11, 14, 0, tzinfo=CAIRO_TZ)
-    stats = activity_stats_service.get_company_activity_stats(
-        db_session, company_id=co, now=dec11_cairo
+    stats = ServiceContainer.postgres(db_session).activity_stats.get_company_activity_stats(
+        company_id=co, now=dec11_cairo
     )
     assert stats.window_start.isoformat() == "2026-12-05"
     assert stats.window_end.isoformat() == "2026-12-11"
@@ -283,8 +283,7 @@ def test_activity_stats_shipments_out_of_limits_online_offline_and_company_isola
         (dev_offline, 5, "4.00"),
         (dev_b, 1, "15.00"),
     ):
-        live_repository.insert_telemetry_reading(
-            db_session,
+        PostgresTelemetryRepository(db_session).insert_telemetry_reading(
             TelemetryReadingCreate(
                 device_id=did,
                 recorded_at=now - timedelta(minutes=mins_ago),

@@ -17,8 +17,8 @@ from app.core.auth import create_access_token
 from app.core.database import get_session_factory
 from app.core.errors import SessionExpiredError, UnauthenticatedError
 from app.core.settings import get_settings
-from app.repositories import activity_repository, auth_repository
-from app.services import activity_service, auth_service, cleanup_service
+from app.repositories.postgres import PostgresActivityRepository, PostgresAdminRepository
+from app.services.container import ServiceContainer, run_cleanup_once
 
 ORIGIN_HEADERS = {"Origin": "http://localhost:5173"}
 
@@ -65,7 +65,7 @@ def test_cli_create_admin_policy_logging_and_no_delete_grant(
     assert _create_admin_via_cli(monkeypatch, email="ADMIN@MAATORA.COM") == 1
     assert "already exists" in capsys.readouterr().err
 
-    rows = list(activity_repository.iter_entries_ordered(db_session))
+    rows = list(PostgresActivityRepository(db_session).iter_entries_ordered())
     assert len(rows) == 1
     assert rows[0].action == "admin.created"
     assert rows[0].admin_id is None
@@ -88,8 +88,8 @@ def test_unified_401_and_sign_in_failed_logging_for_unknown_wrong_and_deactivate
     assert _create_admin_via_cli(monkeypatch, email="inactive@maatora.com") == 0
     assert cli.main(["deactivate-admin", "--email", "inactive@maatora.com"]) == 0
 
-    active_admin = auth_repository.get_admin_by_email(db_session, "active@maatora.com")
-    inactive_admin = auth_repository.get_admin_by_email(db_session, "inactive@maatora.com")
+    active_admin = PostgresAdminRepository(db_session).get_admin_by_email("active@maatora.com")
+    inactive_admin = PostgresAdminRepository(db_session).get_admin_by_email("inactive@maatora.com")
     assert active_admin is not None
     assert inactive_admin is not None
 
@@ -110,7 +110,7 @@ def test_unified_401_and_sign_in_failed_logging_for_unknown_wrong_and_deactivate
 
     failed_rows = [
         r
-        for r in activity_repository.iter_entries_ordered(db_session)
+        for r in PostgresActivityRepository(db_session).iter_entries_ordered()
         if r.action == "auth.sign_in_failed"
     ]
     assert len(failed_rows) == 3
@@ -134,8 +134,8 @@ def test_five_concurrent_wrong_passwords_lock_for_15_minutes_then_reset(
         session = get_session_factory()()
         try:
             with pytest.raises(UnauthenticatedError, match="Invalid email or password"):
-                auth_service.login(
-                    session, email="lockme@maatora.com", password="Wrong12345", now=t0
+                ServiceContainer.postgres(session).auth.login(
+                    email="lockme@maatora.com", password="Wrong12345", now=t0
                 )
         finally:
             session.close()
@@ -145,16 +145,14 @@ def test_five_concurrent_wrong_passwords_lock_for_15_minutes_then_reset(
 
     # 6th attempt with the RIGHT password during the 15-minute window is still refused.
     with pytest.raises(UnauthenticatedError, match="Invalid email or password"):
-        auth_service.login(
-            db_session,
+        ServiceContainer.postgres(db_session).auth.login(
             email="lockme@maatora.com",
             password="StrongPass123",
             now=t0 + timedelta(minutes=10),
         )
 
     # After 15-minute cooldown expires, counter resets and right password succeeds.
-    result = auth_service.login(
-        db_session,
+    result = ServiceContainer.postgres(db_session).auth.login(
         email="lockme@maatora.com",
         password="StrongPass123",
         now=t0 + timedelta(minutes=16),
@@ -235,9 +233,9 @@ def test_login_me_sliding_refresh_sec_fetch_site_and_logout(
     assert reuse_resp.json()["error"]["code"] == "UNAUTHENTICATED"
 
     # Activity log chain is intact with admin.created, auth.signed_in, auth.signed_out.
-    chain = activity_service.verify_log_chain(db_session)
+    chain = ServiceContainer.postgres(db_session).activity.verify_log_chain()
     assert chain.ok is True
-    actions = [r.action for r in activity_repository.iter_entries_ordered(db_session)]
+    actions = [r.action for r in PostgresActivityRepository(db_session).iter_entries_ordered()]
     assert actions == ["admin.created", "auth.signed_in", "auth.signed_out"]
 
 
@@ -287,7 +285,7 @@ def test_expired_idle_capped_and_malformed_jwt_and_stale_attempt_pruning(
 ) -> None:
     """Idle 2h expiry, 12h cap, missing auth_time, and cleanup pruning of stale attempts."""
     assert _create_admin_via_cli(monkeypatch, email="timing@maatora.com") == 0
-    admin = auth_repository.get_admin_by_email(db_session, "timing@maatora.com")
+    admin = PostgresAdminRepository(db_session).get_admin_by_email("timing@maatora.com")
     assert admin is not None
 
     now = datetime.now(UTC)
@@ -298,7 +296,7 @@ def test_expired_idle_capped_and_malformed_jwt_and_stale_attempt_pruning(
         now=now - timedelta(hours=3),
     )
     with pytest.raises(SessionExpiredError):
-        auth_service.verify_session(db_session, token=expired_token, now=now)
+        ServiceContainer.postgres(db_session).auth.verify_session(token=expired_token, now=now)
 
     # 2. 12-hour hard cap (sliding exp still valid, auth_time > 12h ago) -> SESSION_EXPIRED.
     capped_token, _, _ = create_access_token(
@@ -307,7 +305,7 @@ def test_expired_idle_capped_and_malformed_jwt_and_stale_attempt_pruning(
         now=now,
     )
     with pytest.raises(SessionExpiredError):
-        auth_service.verify_session(db_session, token=capped_token, now=now)
+        ServiceContainer.postgres(db_session).auth.verify_session(token=capped_token, now=now)
 
     # 3. Malformed JWT missing auth_time -> UNAUTHENTICATED.
     secret = get_settings().jwt_secret_key.get_secret_value()
@@ -322,15 +320,14 @@ def test_expired_idle_capped_and_malformed_jwt_and_stale_attempt_pruning(
         algorithm="HS256",
     )
     with pytest.raises(UnauthenticatedError):
-        auth_service.verify_session(db_session, token=malformed, now=now)
+        ServiceContainer.postgres(db_session).auth.verify_session(token=malformed, now=now)
 
     # 4. Stale unlocked sign_in_attempts are pruned by cleanup_service while locked ones stay.
-    auth_repository.lock_sign_in_attempt(
-        db_session, email="stale@maatora.com", now=now - timedelta(days=2)
+    PostgresAdminRepository(db_session).lock_sign_in_attempt(
+        email="stale@maatora.com", now=now - timedelta(days=2)
     )
-    auth_repository.lock_sign_in_attempt(db_session, email="locked@maatora.com", now=now)
-    auth_repository.update_sign_in_attempt(
-        db_session,
+    PostgresAdminRepository(db_session).lock_sign_in_attempt(email="locked@maatora.com", now=now)
+    PostgresAdminRepository(db_session).update_sign_in_attempt(
         email="locked@maatora.com",
         failed_count=5,
         locked_until=now + timedelta(minutes=15),
@@ -338,7 +335,7 @@ def test_expired_idle_capped_and_malformed_jwt_and_stale_attempt_pruning(
     )
     db_session.commit()
 
-    summary = cleanup_service.run_cleanup_once(now=now)
+    summary = run_cleanup_once(now=now)
     assert summary.acquired_lock is True
     assert summary.pruned_counts.get("sign_in_attempts") == 1
     remaining = db_session.execute(text("SELECT email FROM sign_in_attempts")).scalars().all()

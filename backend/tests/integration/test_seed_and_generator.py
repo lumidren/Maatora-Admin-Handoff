@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-BACKEND_ROOT = Path(__file__).resolve().parents[1]
+BACKEND_ROOT = Path(__file__).resolve().parents[2]
 ORIGIN_HEADERS = {"Origin": "http://localhost:5173"}
 LIVE_HEADERS = {"X-Requested-With": "fetch", "Sec-Fetch-Site": "same-origin"}
 

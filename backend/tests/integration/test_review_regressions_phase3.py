@@ -12,9 +12,9 @@ from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
 from app import cli
-from app.repositories import activity_repository
+from app.repositories.postgres import PostgresActivityRepository
 
-BACKEND_ROOT = Path(__file__).resolve().parents[1]
+BACKEND_ROOT = Path(__file__).resolve().parents[2]
 ORIGIN_HEADERS = {"Origin": "http://localhost:5173"}
 LIVE_HEADERS = {"X-Requested-With": "fetch", "Sec-Fetch-Site": "same-origin"}
 
@@ -102,7 +102,8 @@ def test_t013_stale_version_edit_conflict_and_noop_patch(
     assert noop.json()["version"] == 1
     db_session.expire_all()
     assert not any(
-        e.action == "shipment.updated" for e in activity_repository.iter_entries_ordered(db_session)
+        e.action == "shipment.updated"
+        for e in PostgresActivityRepository(db_session).iter_entries_ordered()
     )
 
     # Start & Complete -> version becomes 3

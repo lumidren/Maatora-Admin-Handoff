@@ -11,30 +11,33 @@ from sqlalchemy import Engine, text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
+import app.services.container as container
 from app import cli
 from app.core.database import get_session_factory
 from app.core.settings import get_settings
 from app.main import create_app
-from app.repositories import activity_repository, cleanup_repository
+from app.repositories.postgres import PostgresActivityRepository, PostgresCleanupRepository
+from app.repositories.postgres.activity import ACTIVITY_LOG_LOCK_KEY
+from app.repositories.postgres.cleanup import CLEANUP_LOCK_KEY
 from app.schemas.activity_schemas import (
     ActivityEntryCreate,
     CleanupRemoval,
     build_field_diff,
 )
-from app.services import activity_service, cleanup_service
+from app.services.cleanup_service import ArchiveCleanupHandler, CleanupScheduler, PruningHandler
+from app.services.container import Repositories, ServiceContainer, run_cleanup_once
 
 
 def test_advisory_lock_keys_are_distinct() -> None:
     """Activity log and cleanup advisory lock keys must never collide."""
-    assert activity_repository.ACTIVITY_LOG_LOCK_KEY != cleanup_repository.CLEANUP_LOCK_KEY
+    assert ACTIVITY_LOG_LOCK_KEY != CLEANUP_LOCK_KEY
 
 
 def test_activity_log_refuses_update_delete_and_truncate_as_maatora_app(
     db_session: Session,
 ) -> None:
     """Connected as maatora_app, UPDATE, DELETE, and TRUNCATE on activity_log all fail."""
-    record = activity_service.record_activity(
-        db_session,
+    record = ServiceContainer.postgres(db_session).activity.record_activity(
         ActivityEntryCreate(
             action="auth.signed_in",
             record_type="admin",
@@ -68,8 +71,7 @@ def test_activity_log_trigger_refuses_mutations_even_as_owner(
     owner_engine: Engine,
 ) -> None:
     """The FOR EACH STATEMENT trigger refuses UPDATE, DELETE, and TRUNCATE even as maatora_owner."""
-    record = activity_service.record_activity(
-        db_session,
+    record = ServiceContainer.postgres(db_session).activity.record_activity(
         ActivityEntryCreate(
             action="truck.created",
             record_type="truck",
@@ -95,8 +97,7 @@ def test_rolled_back_transaction_leaves_zero_rows_and_preserves_chain(
     db_session: Session,
 ) -> None:
     """A rolled-back transaction creates a sequence gap without leaving rows or breaking verify."""
-    first = activity_service.record_activity(
-        db_session,
+    first = ServiceContainer.postgres(db_session).activity.record_activity(
         ActivityEntryCreate(
             action="company.created",
             record_type="company",
@@ -108,8 +109,7 @@ def test_rolled_back_transaction_leaves_zero_rows_and_preserves_chain(
     db_session.commit()
 
     # Flushed then rolled back: consumes an identity value, must not persist.
-    rolled_back = activity_service.record_activity(
-        db_session,
+    rolled_back = ServiceContainer.postgres(db_session).activity.record_activity(
         ActivityEntryCreate(
             action="truck.created",
             record_type="truck",
@@ -121,8 +121,7 @@ def test_rolled_back_transaction_leaves_zero_rows_and_preserves_chain(
     assert rolled_back.id > first.id
     db_session.rollback()
 
-    second = activity_service.record_activity(
-        db_session,
+    second = ServiceContainer.postgres(db_session).activity.record_activity(
         ActivityEntryCreate(
             action="truck.created",
             record_type="truck",
@@ -137,7 +136,7 @@ def test_rolled_back_transaction_leaves_zero_rows_and_preserves_chain(
     assert second.id > rolled_back.id
     assert second.prev_hash == first.hash
 
-    check = activity_service.verify_log_chain(db_session)
+    check = ServiceContainer.postgres(db_session).activity.verify_log_chain()
     assert check.ok is True
     assert check.row_count == 2
     assert check.latest_hash == second.hash
@@ -173,8 +172,7 @@ def test_canonical_hashing_jsonb_roundtrip_zero_microseconds_and_cairo_timezone(
     }
 
     zero_micro_dt = datetime(2026, 12, 19, 12, 0, 0, 0, tzinfo=UTC)
-    entry = activity_service.record_activity(
-        db_session,
+    entry = ServiceContainer.postgres(db_session).activity.record_activity(
         ActivityEntryCreate(
             action="truck.updated",
             record_type="truck",
@@ -195,7 +193,7 @@ def test_canonical_hashing_jsonb_roundtrip_zero_microseconds_and_cairo_timezone(
     cairo_session = get_session_factory()()
     try:
         cairo_session.execute(text("SET TIME ZONE 'Africa/Cairo'"))
-        result = activity_service.verify_log_chain(cairo_session)
+        result = ServiceContainer.postgres(cairo_session).activity.verify_log_chain()
         assert result.ok is True
         assert result.row_count == 1
         assert result.latest_hash == entry.hash
@@ -237,8 +235,7 @@ def test_cli_check_log_chain_ok_and_detects_tamper_and_deletion(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     """CLI check-log-chain prints row_count/latest_hash on intact chain and detects tampering."""
-    e1 = activity_service.record_activity(
-        db_session,
+    e1 = ServiceContainer.postgres(db_session).activity.record_activity(
         ActivityEntryCreate(
             action="auth.signed_in",
             record_type="admin",
@@ -246,8 +243,7 @@ def test_cli_check_log_chain_ok_and_detects_tamper_and_deletion(
             details={"email": "a@example.com"},
         ),
     )
-    e2 = activity_service.record_activity(
-        db_session,
+    e2 = ServiceContainer.postgres(db_session).activity.record_activity(
         ActivityEntryCreate(
             action="truck.updated",
             record_type="truck",
@@ -255,8 +251,7 @@ def test_cli_check_log_chain_ok_and_detects_tamper_and_deletion(
             details={"plate": {"old": "A-1", "new": "A-2"}},
         ),
     )
-    e3 = activity_service.record_activity(
-        db_session,
+    e3 = ServiceContainer.postgres(db_session).activity.record_activity(
         ActivityEntryCreate(
             action="auth.signed_out",
             record_type="admin",
@@ -304,34 +299,53 @@ def test_cli_check_log_chain_ok_and_detects_tamper_and_deletion(
     assert f"first_invalid_id={e3.id}" in captured.err
 
 
+def _add_cleanup_handlers(
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    archive: dict[str, ArchiveCleanupHandler] | None = None,
+    pruning: dict[str, PruningHandler] | None = None,
+) -> None:
+    """Inject extra cleanup handlers through the composition root (no global registry)."""
+    base_archive = container.default_archive_handlers
+    base_pruning = container.default_pruning_handlers
+
+    def _archive(repos: Repositories) -> dict[str, ArchiveCleanupHandler]:
+        return {**base_archive(repos), **(archive or {})}
+
+    def _pruning(repos: Repositories) -> dict[str, PruningHandler]:
+        return {**base_pruning(repos), **(pruning or {})}
+
+    monkeypatch.setattr(container, "default_archive_handlers", _archive)
+    monkeypatch.setattr(container, "default_pruning_handlers", _pruning)
+
+
 def test_cleanup_advisory_lock_overlap_error_release_and_cli(
     db_session: Session,
     capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Cleanup logs removals, skips on lock overlap, releases lock on error, and runs via CLI."""
     # 1. Overlapping call skips cleanly while another transaction holds CLEANUP_LOCK_KEY.
     holder_session = get_session_factory()()
     try:
-        assert cleanup_repository.try_acquire_cleanup_lock(holder_session) is True
-        overlap = cleanup_service.run_cleanup_once()
+        assert PostgresCleanupRepository(holder_session).try_acquire_cleanup_lock() is True
+        overlap = run_cleanup_once()
         assert overlap.acquired_lock is False
     finally:
         holder_session.rollback()
         holder_session.close()
 
     # 2. Error inside handler rolls back and releases the advisory lock cleanly.
-    def _failing_handler(_session: Session, _cutoff: datetime) -> list[CleanupRemoval]:
+    def _failing_handler(_cutoff: datetime) -> list[CleanupRemoval]:
         raise RuntimeError("boom")
 
-    cleanup_repository.register_archive_cleanup_handler("failing_test", _failing_handler)
-    try:
+    with monkeypatch.context() as patch:
+        _add_cleanup_handlers(patch, archive={"failing_test": _failing_handler})
         with pytest.raises(RuntimeError, match="boom"):
-            cleanup_service.run_cleanup_once()
-    finally:
-        cleanup_repository.unregister_archive_cleanup_handler("failing_test")
+            run_cleanup_once()
 
     # Lock is free immediately after the failed run.
-    def _mock_truck_cleanup(_session: Session, _cutoff: datetime) -> list[CleanupRemoval]:
+    def _mock_truck_cleanup(_cutoff: datetime) -> list[CleanupRemoval]:
         return [
             CleanupRemoval(
                 action="truck.removed_for_good",
@@ -342,26 +356,26 @@ def test_cleanup_advisory_lock_overlap_error_release_and_cli(
             )
         ]
 
-    def _mock_prune(_session: Session, _now: datetime) -> int:
+    def _mock_prune(_now: datetime) -> int:
         return 3
 
-    cleanup_repository.register_archive_cleanup_handler("test_trucks", _mock_truck_cleanup)
-    cleanup_repository.register_pruning_handler("test_prune", _mock_prune)
-    try:
+    with monkeypatch.context() as patch:
+        _add_cleanup_handlers(
+            patch,
+            archive={"test_trucks": _mock_truck_cleanup},
+            pruning={"test_prune": _mock_prune},
+        )
         assert cli.main(["clean-up"]) == 0
         captured = capsys.readouterr()
         assert '"acquired_lock":true' in captured.out
         assert '"test_trucks":1' in captured.out
         assert '"test_prune":3' in captured.out
-    finally:
-        cleanup_repository.unregister_archive_cleanup_handler("test_trucks")
-        cleanup_repository.unregister_pruning_handler("test_prune")
 
     # Removal was logged to activity_log with admin_id=NULL and valid hash chain.
-    chain = activity_service.verify_log_chain(db_session)
+    chain = ServiceContainer.postgres(db_session).activity.verify_log_chain()
     assert chain.ok is True
     assert chain.row_count == 1
-    rows = list(activity_repository.iter_entries_ordered(db_session))
+    rows = list(PostgresActivityRepository(db_session).iter_entries_ordered())
     assert rows[0].action == "truck.removed_for_good"
     assert rows[0].admin_id is None
     assert rows[0].record_id == "77"
@@ -377,7 +391,7 @@ def test_lifespan_starts_and_stops_cleanup_scheduler_thread(
     test_app = create_app()
     with TestClient(test_app) as test_client:
         scheduler = test_app.state.cleanup_scheduler
-        assert isinstance(scheduler, cleanup_service.CleanupScheduler)
+        assert isinstance(scheduler, CleanupScheduler)
         assert scheduler.is_running is True
         response = test_client.get("/openapi.json")
         assert response.status_code == 200

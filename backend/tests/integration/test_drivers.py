@@ -9,8 +9,9 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app import cli
-from app.repositories import activity_repository
-from app.services import activity_service, driver_service
+from app.repositories.postgres import PostgresActivityRepository
+from app.services.container import ServiceContainer
+from app.services.driver_service import DriverService
 
 ORIGIN_HEADERS = {"Origin": "http://localhost:5173"}
 
@@ -197,7 +198,7 @@ def test_driver_patch_archive_restore_confirm_hook_and_90_day_cleanup(
     assert stale.status_code == 409
     assert stale.json()["error"]["code"] == "EDIT_CONFLICT"
 
-    entries = list(activity_repository.iter_entries_ordered(db_session))
+    entries = list(PostgresActivityRepository(db_session).iter_entries_ordered())
     upd = [e for e in entries if e.action == "driver.updated"]
     assert len(upd) == 1
     assert upd[0].company_id == company_a
@@ -209,9 +210,9 @@ def test_driver_patch_archive_restore_confirm_hook_and_90_day_cleanup(
     from app.schemas.shipment_schemas import OpenShipmentSummary
 
     monkeypatch.setattr(
-        driver_service,
+        DriverService,
         "_find_open_shipment_for_driver",
-        lambda _s, _did: OpenShipmentSummary(id=77, code="S-177", status="in_progress"),
+        lambda _self, _did: OpenShipmentSummary(id=77, code="S-177", status="in_progress"),
     )
     need_confirm = client.delete(
         f"/api/v1/companies/{company_a}/drivers/{drv['id']}", headers=ORIGIN_HEADERS
@@ -231,7 +232,7 @@ def test_driver_patch_archive_restore_confirm_hook_and_90_day_cleanup(
     )
     assert archived.status_code == 200
     assert archived.json()["archived_at"] is not None
-    monkeypatch.setattr(driver_service, "_find_open_shipment_for_driver", lambda _s, _did: None)
+    monkeypatch.setattr(DriverService, "_find_open_shipment_for_driver", lambda _self, _did: None)
 
     # Archived driver cannot be edited or archived again
     assert (
@@ -301,13 +302,13 @@ def test_driver_patch_archive_restore_confirm_hook_and_90_day_cleanup(
     assert recent_drv["id"] in remaining_ids
 
     db_session.expire_all()
-    all_entries = list(activity_repository.iter_entries_ordered(db_session))
+    all_entries = list(PostgresActivityRepository(db_session).iter_entries_ordered())
     purged = [e for e in all_entries if e.action == "driver.removed_for_good"]
     assert len(purged) == 1
     assert purged[0].admin_id is None
     assert purged[0].company_id == company_a
     assert purged[0].record_id == str(drv["id"])
 
-    chain = activity_service.verify_log_chain(db_session)
+    chain = ServiceContainer.postgres(db_session).activity.verify_log_chain()
     assert chain.ok is True
     assert chain.row_count == len(all_entries)

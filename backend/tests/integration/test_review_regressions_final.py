@@ -13,10 +13,10 @@ from sqlalchemy.orm import Session
 from app import cli
 from app.core.settings import get_settings
 from app.main import app
-from app.repositories import activity_repository
+from app.repositories.postgres import PostgresActivityRepository
 from app.schemas.activity_schemas import ActivityEntryCreate
 from app.schemas.stock_schemas import PurchaseCreate
-from app.services import activity_service
+from app.services.container import ServiceContainer
 
 ORIGIN_HEADERS = {"Origin": "http://localhost:5173"}
 
@@ -120,8 +120,7 @@ def test_nul_bytes_large_float_hash_chain_and_negative_zero_cost(
     assert client.get("/api/v1/companies", params={"search": "nile\x00cold"}).status_code == 422
 
     # Integral float >= 1e16 in activity_log details round-trips PG jsonb hash chain cleanly
-    activity_service.record_activity(
-        db_session,
+    ServiceContainer.postgres(db_session).activity.record_activity(
         ActivityEntryCreate(
             action="review.large_float",
             record_type="company",
@@ -132,7 +131,7 @@ def test_nul_bytes_large_float_hash_chain_and_negative_zero_cost(
     )
     db_session.commit()
     db_session.expire_all()
-    verification = activity_service.verify_log_chain(db_session)
+    verification = ServiceContainer.postgres(db_session).activity.verify_log_chain()
     assert verification.ok is True, verification
 
     # Negative zero total_cost canonicalizes to 0.00 (no leading minus sign)
@@ -270,7 +269,7 @@ def test_noop_patches_and_stale_archive_version_conflicts(
     assert noop_device.json()["version"] == 1
 
     db_session.expire_all()
-    actions = {e.action for e in activity_repository.iter_entries_ordered(db_session)}
+    actions = {e.action for e in PostgresActivityRepository(db_session).iter_entries_ordered()}
     for noop_action in (
         "company.updated",
         "truck.updated",

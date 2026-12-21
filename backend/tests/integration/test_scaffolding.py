@@ -48,7 +48,7 @@ def test_settings_ignores_extra_env_vars_and_excludes_migration_url(
 
     loaded = Settings(_env_file=env_file)  # type: ignore[call-arg]
     assert not hasattr(loaded, "migration_database_url")
-    assert loaded.database_url.get_secret_value() == VALID_DB_URL
+    assert loaded.require_database_url() == VALID_DB_URL
     assert "pw" not in repr(loaded.database_url)
     assert VALID_SECRET not in repr(loaded.jwt_secret_key)
 
@@ -130,7 +130,7 @@ def test_database_connection_runs_as_maatora_app_on_maatora_test_with_baseline_m
     assert current_db == "maatora_test"
 
     version = db_session.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
-    backend_root = Path(__file__).resolve().parents[1]
+    backend_root = Path(__file__).resolve().parents[2]
     alembic_cfg = Config(str(backend_root / "alembic.ini"))
     alembic_cfg.set_main_option("script_location", str(backend_root / "alembic"))
     expected_head = ScriptDirectory.from_config(alembic_cfg).get_current_head()

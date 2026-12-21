@@ -13,10 +13,10 @@ from sqlalchemy.orm import Session
 from app import cli
 from app.core.database import get_session_factory
 from app.core.errors import DeviceInstalledError, InvalidTransitionError
-from app.repositories import activity_repository
+from app.repositories.postgres import PostgresActivityRepository
 from app.schemas.installation_schemas import DeviceInstallRequest
 from app.schemas.stock_schemas import cairo_today
-from app.services import activity_service, installation_service, truck_service
+from app.services.container import ServiceContainer
 
 ORIGIN_HEADERS = {"Origin": "http://localhost:5173"}
 
@@ -581,8 +581,8 @@ def test_report_fault_alerts_acknowledge_and_auto_resolve_on_repair_and_archive(
 
     # Hash chain remains valid across all logged transitions
     db_session.expire_all()
-    entries = list(activity_repository.iter_entries_ordered(db_session))
-    chain = activity_service.verify_log_chain(db_session)
+    entries = list(PostgresActivityRepository(db_session).iter_entries_ordered())
+    chain = ServiceContainer.postgres(db_session).activity.verify_log_chain()
     assert chain.ok is True
     assert chain.row_count == len(entries)
 
@@ -671,8 +671,7 @@ def test_truck_archive_guard_90_day_retention_no_delete_grants_and_concurrent_ra
         s = session_factory()
         try:
             barrier.wait(timeout=5)
-            installation_service.install_device(
-                s,
+            ServiceContainer.postgres(s).installations.install_device(
                 device_id=dev_2,
                 payload=DeviceInstallRequest(
                     truck_id=truck_2,
@@ -693,8 +692,7 @@ def test_truck_archive_guard_90_day_retention_no_delete_grants_and_concurrent_ra
         s = session_factory()
         try:
             barrier.wait(timeout=5)
-            truck_service.archive_truck(
-                s,
+            ServiceContainer.postgres(s).trucks.archive_truck(
                 company_id=company_id,
                 truck_id=truck_2,
                 admin_id=admin_id,

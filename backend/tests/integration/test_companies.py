@@ -11,8 +11,8 @@ from sqlalchemy.orm import Session
 
 from app import cli
 from app.core.settings import get_settings
-from app.repositories import activity_repository
-from app.services import activity_service
+from app.repositories.postgres import PostgresActivityRepository
+from app.services.container import ServiceContainer
 
 ORIGIN_HEADERS = {"Origin": "http://localhost:5173"}
 VALID_PDF_BYTES = b"%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\n%%EOF\n"
@@ -239,7 +239,7 @@ def test_patch_optimistic_locking_inactive_editable_and_activity_log_diffs(
     # Verify activity_log diffs exclude unchanged fields (contact_name was unchanged in patch2).
     updated_entries = [
         r
-        for r in activity_repository.iter_entries_ordered(db_session)
+        for r in PostgresActivityRepository(db_session).iter_entries_ordered()
         if r.action == "company.updated"
     ]
     assert len(updated_entries) == 2
@@ -247,7 +247,7 @@ def test_patch_optimistic_locking_inactive_editable_and_activity_log_diffs(
     assert updated_entries[1].details["changes"] == {
         "name": {"old": "Delta Cold", "new": "Delta Cold Group"}
     }
-    assert activity_service.verify_log_chain(db_session).ok is True
+    assert ServiceContainer.postgres(db_session).activity.verify_log_chain().ok is True
 
 
 def test_contracts_pdf_upload_download_headers_cleanup_and_subscriptions(
@@ -413,7 +413,7 @@ def test_contracts_pdf_upload_download_headers_cleanup_and_subscriptions(
     assert subs_ok.json() == {"items": [], "total": 0, "page": 1, "page_size": 25}
     assert client.get("/api/v1/companies/999999/subscriptions").status_code == 404
 
-    assert activity_service.verify_log_chain(db_session).ok is True
+    assert ServiceContainer.postgres(db_session).activity.verify_log_chain().ok is True
 
 
 def test_patch_contract_optimistic_locking_pdf_replacement_and_guards(
@@ -570,7 +570,7 @@ def test_patch_contract_optimistic_locking_pdf_replacement_and_guards(
     # Activity log recorded contract.updated diffs excluding unchanged signed_on.
     updated_entries = [
         r
-        for r in activity_repository.iter_entries_ordered(db_session)
+        for r in PostgresActivityRepository(db_session).iter_entries_ordered()
         if r.action == "contract.updated"
     ]
     assert len(updated_entries) == 2
@@ -583,4 +583,4 @@ def test_patch_contract_optimistic_locking_pdf_replacement_and_guards(
     assert updated_entries[1].details["changes"] == {
         "contractor_name": {"old": "Updated Signer", "new": "Final Signer"}
     }
-    assert activity_service.verify_log_chain(db_session).ok is True
+    assert ServiceContainer.postgres(db_session).activity.verify_log_chain().ok is True

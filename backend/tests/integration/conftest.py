@@ -16,7 +16,7 @@ from app.core.database import get_session_factory, reset_db_engines
 from app.core.settings import get_settings
 from app.main import app
 
-BACKEND_ROOT = Path(__file__).resolve().parents[1]
+BACKEND_ROOT = Path(__file__).resolve().parents[2]
 _TEST_JWT_SECRET = "test-only-jwt-secret-key-at-least-32-bytes-long-0123456789"
 
 
@@ -108,6 +108,7 @@ def reset_test_tables(
 ) -> Generator[None]:
     """Isolate every test: reset user tables on maatora_test and use tmp_path UPLOAD_DIR."""
     app_url, _ = test_db_urls
+    monkeypatch.setenv("REPO_BACKEND", "postgres")
     monkeypatch.setenv("DATABASE_URL", app_url)
     monkeypatch.setenv("UPLOAD_DIR", str(tmp_path / "uploads"))
     monkeypatch.setenv("ENABLE_CLEANUP_THREAD", "false")

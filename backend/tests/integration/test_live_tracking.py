@@ -12,9 +12,9 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
 from app import cli
-from app.repositories import activity_repository, live_repository
+from app.repositories.postgres import PostgresActivityRepository, PostgresTelemetryRepository
 from app.schemas.live_schemas import TelemetryReadingCreate
-from app.services import activity_service, cleanup_service
+from app.services.container import ServiceContainer, run_cleanup_once
 
 ORIGIN_HEADERS = {"Origin": "http://localhost:5173"}
 LIVE_HEADERS = {"X-Requested-With": "fetch", "Sec-Fetch-Site": "same-origin"}
@@ -212,7 +212,8 @@ def test_live_status_guards_csrf_no_device_and_append_only_grants(
 
     db_session.expire_all()
     assert not any(
-        e.action == "live_data.opened" for e in activity_repository.iter_entries_ordered(db_session)
+        e.action == "live_data.opened"
+        for e in PostgresActivityRepository(db_session).iter_entries_ordered()
     )
 
     # Valid call with no device installed -> 200 with device=None, reading=None, and logs opened
@@ -233,7 +234,7 @@ def test_live_status_guards_csrf_no_device_and_append_only_grants(
     db_session.expire_all()
     opened_logs = [
         e
-        for e in activity_repository.iter_entries_ordered(db_session)
+        for e in PostgresActivityRepository(db_session).iter_entries_ordered()
         if e.action == "live_data.opened"
     ]
     assert len(opened_logs) == 1
@@ -277,8 +278,7 @@ def test_live_readings_out_of_range_offline_polling_audit_and_cross_company_isol
     )
     assert inst_a.status_code == 201
 
-    live_repository.insert_telemetry_reading(
-        db_session,
+    PostgresTelemetryRepository(db_session).insert_telemetry_reading(
         TelemetryReadingCreate(
             device_id=dev_id,
             recorded_at=datetime.now(UTC),
@@ -325,7 +325,7 @@ def test_live_readings_out_of_range_offline_polling_audit_and_cross_company_isol
     db_session.expire_all()
     opened_logs = [
         e
-        for e in activity_repository.iter_entries_ordered(db_session)
+        for e in PostgresActivityRepository(db_session).iter_entries_ordered()
         if e.action == "live_data.opened"
     ]
     assert len(opened_logs) == 1
@@ -344,7 +344,7 @@ def test_live_readings_out_of_range_offline_polling_audit_and_cross_company_isol
     db_session.expire_all()
     opened_logs = [
         e
-        for e in activity_repository.iter_entries_ordered(db_session)
+        for e in PostgresActivityRepository(db_session).iter_entries_ordered()
         if e.action == "live_data.opened"
     ]
     assert len(opened_logs) == 2
@@ -407,7 +407,7 @@ def test_live_readings_out_of_range_offline_polling_audit_and_cross_company_isol
         text("UPDATE live_view_visits SET last_called_at = now() - interval '13 hours'")
     )
     db_session.commit()
-    summary = cleanup_service.run_cleanup_once()
+    summary = run_cleanup_once()
     assert summary.pruned_counts.get("live_view_visits", 0) >= 1
 
     # Re-create a visit and verify logout deletes it
@@ -424,5 +424,5 @@ def test_live_readings_out_of_range_offline_polling_audit_and_cross_company_isol
     db_session.expire_all()
     assert db_session.execute(text("SELECT count(*) FROM live_view_visits")).scalar_one() == 0
 
-    chain = activity_service.verify_log_chain(db_session)
+    chain = ServiceContainer.postgres(db_session).activity.verify_log_chain()
     assert chain.ok is True
