@@ -14,6 +14,8 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 from app.schemas.base import BaseInputSchema
 
 CAIRO_TZ = ZoneInfo("Africa/Cairo")
+# prev_hash of the very first activity_log row (tdrs/T009 hash chain).
+GENESIS_HASH: str = "0" * 64
 _DATE_ONLY_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
 FORBIDDEN_DETAIL_KEYS: frozenset[str] = frozenset(
