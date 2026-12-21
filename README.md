@@ -58,10 +58,38 @@ skills/                  plan-task, groom-task, implement-task (editable source,
 .claude/skills/          Claude Code mirror of skills/ (kept byte-for-byte identical)
 shared/fixtures/         plate and purchase rules run by both pytest and Vitest
 backend/                 FastAPI app (app/main.py): actions → services → repositories → models,
-                         core/, alembic/, seed/, tests/
+                         repositories/protocols.py + postgres/ + inmemory/, services/container.py,
+                         core/, alembic/, seed/, tests/unit/ (no DB), tests/integration/ (PostgreSQL)
 frontend/                React + Vite app (src/main.tsx): pages/, components/ (ui/ = shadcn parts),
                          api/, schemas/, styles/ (tokens), test/
 ```
+
+## Backend design: dependency injection, two repositories
+
+Services never touch the database directly. Each service is a class that receives what it
+needs through its constructor, and `backend/app/services/container.py` (the composition root)
+does the wiring:
+
+- `app/repositories/protocols.py` defines one `@runtime_checkable` `Protocol` per storage area
+  (`AdminRepository`, `ActivityRepository`, `CompanyRepository`, `TruckRepository`,
+  `DriverRepository`, `StockRepository`, `InstallationRepository`, `AlertRepository`,
+  `ShipmentRepository`, `TelemetryRepository`, ...) plus `UnitOfWork` (`commit` / `rollback`).
+- `app/repositories/postgres/` holds `Postgres*Repository` classes: the real SQL on one
+  SQLAlchemy session, with every database guarantee kept (`FOR UPDATE` / `FOR SHARE` row
+  locks, savepoints, the advisory lock on the activity-log hash chain, the least-privilege
+  `maatora_app` role, the immutable `activity_log` trigger).
+- `app/repositories/inmemory/` holds `InMemory*Repository` classes over one `InMemoryStore`
+  with the same behaviour in RAM. Its unit of work snapshots the store, so a rollback really
+  undoes the writes.
+- `ServiceContainer.postgres(session)` and `ServiceContainer.in_memory(store)` build the same
+  services on either side. FastAPI routes get it through `Depends(get_services)`
+  (`app/actions/deps.py`), and the admin CLI opens one per command.
+
+`REPO_BACKEND` in `backend/.env` picks the side: `postgres` (the default, the real database) or
+`inmemory` (no PostgreSQL; `DATABASE_URL` can then be left out). The HTTP API is the same
+either way. The in-memory data lives only as long as the process, so it serves the unit tests;
+the demo and the videos run on PostgreSQL. `tests/unit/test_layers.py` checks the layers and that no service imports
+SQLAlchemy, models or a concrete repository.
 
 ## Run
 
@@ -115,9 +143,10 @@ Backend quality gate (from `backend/`):
 ```bash
 uv run ruff check .
 uv run ruff format --check .
-uv run mypy app seed
-uv run mypy tests
-uv run pytest
+uv run mypy app seed tests
+uv run pytest tests/unit          # in-memory repositories, no PostgreSQL needed (seconds)
+uv run pytest tests/integration   # real PostgreSQL on maatora_test (needs TEST_DATABASE_URL)
+uv run pytest                     # both suites
 ```
 
 Admin CLI (from `backend/`): `uv run python -m app.cli --help`.
