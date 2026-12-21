@@ -8,6 +8,7 @@ never accesses the owner database role (tdrs/T008, tdrs/T009).
 import logging
 from functools import lru_cache
 from pathlib import Path
+from typing import Literal
 from urllib.parse import urlsplit
 
 from pydantic import Field, SecretStr, field_validator, model_validator
@@ -35,7 +36,10 @@ class Settings(BaseSettings):
         hide_input_in_errors=True,
     )
 
-    database_url: SecretStr
+    # "postgres" (default): the real database. "inmemory": RAM-only repositories for fast unit
+    # tests and demos without PostgreSQL; then DATABASE_URL may be left out.
+    repo_backend: Literal["postgres", "inmemory"] = "postgres"
+    database_url: SecretStr | None = None
     jwt_secret_key: SecretStr
     upload_dir: Path = Field(default=Path("./uploads"))
     frontend_origin: str = Field(default="http://localhost:5173")
@@ -48,7 +52,9 @@ class Settings(BaseSettings):
 
     @field_validator("database_url")
     @classmethod
-    def validate_database_url(cls, value: SecretStr) -> SecretStr:
+    def validate_database_url(cls, value: SecretStr | None) -> SecretStr | None:
+        if value is None:
+            return None
         raw = value.get_secret_value().strip()
         if not raw.startswith("postgresql+psycopg://"):
             raise ValueError("DATABASE_URL must use the postgresql+psycopg:// driver scheme")
@@ -75,6 +81,18 @@ class Settings(BaseSettings):
         if parsed.path or parsed.query or parsed.fragment:
             raise ValueError("FRONTEND_ORIGIN must not include a path, query, or fragment")
         return f"{parsed.scheme}://{parsed.netloc}"
+
+    @model_validator(mode="after")
+    def require_database_url_for_postgres(self) -> "Settings":
+        if self.repo_backend == "postgres" and self.database_url is None:
+            raise ValueError("DATABASE_URL is required when REPO_BACKEND=postgres")
+        return self
+
+    def require_database_url(self) -> str:
+        """Return the runtime database URL; only valid when ``REPO_BACKEND=postgres``."""
+        if self.database_url is None:
+            raise RuntimeError("DATABASE_URL is not set (REPO_BACKEND=inmemory has no database)")
+        return self.database_url.get_secret_value()
 
     @model_validator(mode="after")
     def warn_if_bearer_auth_enabled(self) -> "Settings":

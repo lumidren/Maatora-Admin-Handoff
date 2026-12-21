@@ -4,15 +4,14 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query
 from pydantic import ValidationError
-from sqlalchemy.orm import Session
 
 from app.actions.auth_actions import require_admin
-from app.core.database import get_db
+from app.actions.deps import get_services
 from app.core.errors import ValidationFailedError
 from app.schemas.activity_schemas import ActivityLogListResponse, ActivityLogQuery
 from app.schemas.auth_schemas import VerifiedSession
 from app.schemas.base import MAX_BIGINT
-from app.services import activity_service
+from app.services.container import ServiceContainer
 
 router = APIRouter(prefix="/api/v1/activity-log", tags=["activity-log"])
 
@@ -20,7 +19,7 @@ router = APIRouter(prefix="/api/v1/activity-log", tags=["activity-log"])
 @router.get("", response_model=ActivityLogListResponse)
 def list_activity_log(
     _verified: Annotated[VerifiedSession, Depends(require_admin(refresh_sliding=True))],
-    db: Annotated[Session, Depends(get_db)],
+    services: Annotated[ServiceContainer, Depends(get_services)],
     admin_id: Annotated[int | None, Query(ge=1, le=MAX_BIGINT)] = None,
     action: Annotated[str | None, Query(max_length=100)] = None,
     company_id: Annotated[int | None, Query(ge=1, le=MAX_BIGINT)] = None,
@@ -56,4 +55,4 @@ def list_activity_log(
         ]
         raise ValidationFailedError("Validation failed", details=sanitized) from exc
 
-    return activity_service.list_activity_log(db, query=query)
+    return services.activity.list_activity_log(query=query)

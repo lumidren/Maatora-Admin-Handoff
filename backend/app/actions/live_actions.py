@@ -3,14 +3,13 @@
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Path, Query, Request, Response
-from sqlalchemy.orm import Session
 
 from app.actions.auth_actions import extract_raw_token, set_auth_cookie
-from app.core.database import get_db
+from app.actions.deps import get_services
 from app.core.errors import BadOriginError, UnauthenticatedError
 from app.schemas.auth_schemas import VerifiedSession
 from app.schemas.live_schemas import LiveReadingResponse
-from app.services import auth_service, live_service
+from app.services.container import ServiceContainer
 
 router = APIRouter(prefix="/api/v1/shipments", tags=["live"])
 
@@ -27,7 +26,7 @@ def _single_header(request: Request, name: str) -> str:
 def require_admin_live(
     request: Request,
     response: Response,
-    db: Annotated[Session, Depends(get_db)],
+    services: Annotated[ServiceContainer, Depends(get_services)],
     opened: Annotated[bool, Query()] = False,
 ) -> VerifiedSession:
     """Verify admin session for ``GET /live`` with GET CSRF guard and no-refresh polls."""
@@ -48,8 +47,7 @@ def require_admin_live(
         if requested_with != "fetch":
             raise BadOriginError("Missing X-Requested-With: fetch header")
 
-    verified = auth_service.verify_session(
-        db,
+    verified = services.auth.verify_session(
         token=raw_token,
         refresh_sliding=(opened and from_cookie),
     )
@@ -64,12 +62,11 @@ def require_admin_live(
 def get_shipment_live(
     shipment_id: Annotated[int, Path(ge=1, le=_MAX_BIGINT)],
     verified: Annotated[VerifiedSession, Depends(require_admin_live)],
-    db: Annotated[Session, Depends(get_db)],
+    services: Annotated[ServiceContainer, Depends(get_services)],
     opened: Annotated[bool, Query()] = False,
 ) -> LiveReadingResponse:
     """Return latest live telemetry for an In Progress shipment (30s polling, P011)."""
-    return live_service.get_shipment_live_data(
-        db,
+    return services.live.get_shipment_live_data(
         shipment_id=shipment_id,
         admin_id=verified.admin.id,
         session_jti=verified.jti,

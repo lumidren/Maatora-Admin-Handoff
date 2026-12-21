@@ -35,6 +35,7 @@ from app.core.logging import log_request
 from app.core.settings import get_settings
 from app.schemas.base import ErrorEnvelope
 from app.services.cleanup_service import CleanupScheduler
+from app.services.container import run_cleanup_once
 
 _ERROR_LOGGER = logging.getLogger("maatora.error")
 
@@ -354,7 +355,7 @@ async def _lifespan(application: FastAPI) -> AsyncIterator[None]:
     settings = get_settings()
     scheduler: CleanupScheduler | None = None
     if settings.enable_cleanup_thread:
-        scheduler = CleanupScheduler()
+        scheduler = CleanupScheduler(run_once=run_cleanup_once)
         scheduler.start()
     application.state.cleanup_scheduler = scheduler
     try:

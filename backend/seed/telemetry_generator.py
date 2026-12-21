@@ -23,6 +23,7 @@ from types import FrameType
 
 from pydantic import ValidationError
 from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.orm import Session
 
 BACKEND_ROOT = Path(__file__).resolve().parents[1]
 if str(BACKEND_ROOT) not in sys.path:
@@ -31,7 +32,13 @@ if str(BACKEND_ROOT) not in sys.path:
 from app.core.database import get_session_factory  # noqa: E402
 from app.core.errors import AppError  # noqa: E402
 from app.schemas.live_schemas import ActiveTelemetryTarget, TelemetryReadingCreate  # noqa: E402
-from app.services import live_service  # noqa: E402
+from app.services.container import ServiceContainer  # noqa: E402
+
+
+def _services(session: Session) -> ServiceContainer:
+    """The real-database services on ``session`` (the seed always targets PostgreSQL)."""
+    return ServiceContainer.postgres(session)
+
 
 # Realistic Egyptian highway waypoints (Cairo -> Alexandria Desert Road)
 _BASE_LAT = Decimal("30.044400")
@@ -102,12 +109,12 @@ def emit_once(
     try:
         if shipment_code is not None:
             targets = [
-                live_service.get_active_telemetry_target_by_code(
-                    session, shipment_code=shipment_code
+                _services(session).live.get_active_telemetry_target_by_code(
+                    shipment_code=shipment_code
                 )
             ]
         else:
-            targets = live_service.list_active_telemetry_targets(session)
+            targets = _services(session).live.list_active_telemetry_targets()
 
         count = 0
         for target in targets:
@@ -117,7 +124,7 @@ def emit_once(
                 warning_note=warning_note,
                 rng=rng,
             )
-            saved = live_service.record_telemetry_reading(session, payload=payload)
+            saved = _services(session).live.record_telemetry_reading(payload=payload)
             print(
                 f"Inserted reading for {target.shipment_code} ({target.device_code}): "
                 f"{saved.temperature_c} C @ ({saved.latitude}, {saved.longitude})"

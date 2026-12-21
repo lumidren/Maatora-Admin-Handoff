@@ -39,17 +39,14 @@ from app.schemas.shipment_schemas import (  # noqa: E402
 )
 from app.schemas.stock_schemas import DeviceCreate, MarkFaultRequest, PurchaseCreate  # noqa: E402
 from app.schemas.truck_schemas import TruckCreate  # noqa: E402
-from app.services import (  # noqa: E402
-    auth_service,
-    company_service,
-    driver_service,
-    installation_service,
-    live_service,
-    shipment_service,
-    stock_service,
-    truck_service,
-)
+from app.services.container import ServiceContainer  # noqa: E402
 from seed.config import SeedSettings  # noqa: E402
+
+
+def _services(session: Session) -> ServiceContainer:
+    """The real-database services on ``session`` (the seed always targets PostgreSQL)."""
+    return ServiceContainer.postgres(session)
+
 
 _CAIRO_TZ = ZoneInfo("Africa/Cairo")
 
@@ -110,8 +107,7 @@ def _ensure_admin(session: Session, seed_cfg: SeedSettings) -> int:
     ).scalar_one_or_none()
     if row is not None:
         return int(row)
-    created = auth_service.create_admin(
-        session,
+    created = _services(session).auth.create_admin(
         full_name=seed_cfg.seed_admin_full_name,
         email=seed_cfg.seed_admin_email,
         password=seed_cfg.seed_admin_password.get_secret_value(),
@@ -131,7 +127,7 @@ def _ensure_company(
     ).scalar_one_or_none()
     if existing is not None:
         return int(existing)
-    created = company_service.create_company(session, payload=payload, admin_id=admin_id)
+    created = _services(session).companies.create_company(payload=payload, admin_id=admin_id)
     return created.id
 
 
@@ -153,8 +149,7 @@ def _ensure_contract(
     file_id = uuid.uuid4()
     size_bytes = _write_pdf_bytes(upload_dir, file_id)
     try:
-        created = company_service.add_contract(
-            session,
+        created = _services(session).companies.add_contract(
             company_id=company_id,
             payload=payload,
             file_id=file_id,
@@ -188,8 +183,7 @@ def _ensure_truck(
     ).scalar_one_or_none()
     if existing is not None:
         return int(existing)
-    created = truck_service.create_truck(
-        session,
+    created = _services(session).trucks.create_truck(
         company_id=company_id,
         payload=TruckCreate(plate=plate, model=model, note=note),
         admin_id=admin_id,
@@ -215,8 +209,7 @@ def _ensure_driver(
     ).scalar_one_or_none()
     if existing is not None:
         return int(existing)
-    created = driver_service.create_driver(
-        session,
+    created = _services(session).drivers.create_driver(
         company_id=company_id,
         payload=payload,
         admin_id=admin_id,
@@ -259,8 +252,7 @@ def _ensure_purchase(
         content_type = "application/pdf"
 
     try:
-        created = stock_service.create_purchase(
-            session,
+        created = _services(session).stock.create_purchase(
             payload=payload,
             admin_id=admin_id,
             receipt_file_id=file_id,
@@ -289,8 +281,7 @@ def _ensure_device(
     ).scalar_one_or_none()
     if existing is not None:
         return int(existing)
-    created = stock_service.register_device(
-        session,
+    created = _services(session).stock.register_device(
         payload=DeviceCreate(purchase_id=purchase_id, code=code, serial_number=serial_number),
         admin_id=admin_id,
     )
@@ -328,8 +319,7 @@ def _ensure_installation(
             created_at = backdate_created_at
         return inst_id, created_at
 
-    created = installation_service.install_device(
-        session,
+    created = _services(session).installations.install_device(
         device_id=device_id,
         payload=DeviceInstallRequest(
             company_id=company_id,
@@ -369,8 +359,8 @@ def _ensure_shipment_by_code(
     ).first()
     status_val: str
     if row is None:
-        created = shipment_service.create_shipment(
-            session, payload=create_payload, admin_id=admin_id
+        created = _services(session).shipments.create_shipment(
+            payload=create_payload, admin_id=admin_id
         )
         sid = created.id
         status_val = created.status
@@ -392,8 +382,7 @@ def _ensure_shipment_by_code(
     if status_val in target_order:
         start_idx = target_order.index(status_val) + 1
     for target_status, reason in transitions[start_idx:]:
-        moved = shipment_service.transition_shipment(
-            session,
+        moved = _services(session).shipments.transition_shipment(
             shipment_id=sid,
             payload=ShipmentTransitionRequest(
                 to=target_status,  # type: ignore[arg-type]
@@ -709,8 +698,7 @@ def run_seed(*, extra_companies: int = 0) -> None:
             ).scalar_one()
         )
         if dev_104_status == "installed":
-            stock_service.mark_fault(
-                session,
+            _services(session).stock.mark_fault(
                 device_id=dev_104,
                 payload=MarkFaultRequest(
                     fault_on=date(2026, 2, 20),
@@ -744,8 +732,7 @@ def run_seed(*, extra_companies: int = 0) -> None:
             ).scalar_one()
         )
         if dev_105_status == "installed":
-            stock_service.mark_fault(
-                session,
+            _services(session).stock.mark_fault(
                 device_id=dev_105,
                 payload=MarkFaultRequest(
                     fault_on=date(2026, 3, 15),
@@ -758,7 +745,7 @@ def run_seed(*, extra_companies: int = 0) -> None:
             )
             dev_105_status = "fault"
         if dev_105_status == "fault":
-            stock_service.mark_repaired(session, device_id=dev_105, admin_id=admin_id)
+            _services(session).stock.mark_repaired(device_id=dev_105, admin_id=admin_id)
 
         # DEV-106: archived device
         dev_106_status = str(
@@ -767,7 +754,7 @@ def run_seed(*, extra_companies: int = 0) -> None:
             ).scalar_one()
         )
         if dev_106_status == "in_stock":
-            stock_service.archive_device(session, device_id=dev_106, admin_id=admin_id)
+            _services(session).stock.archive_device(device_id=dev_106, admin_id=admin_id)
 
         # Active installations for DEV-101 (Nile Cold) and DEV-102 (Delta Pharma)
         _, inst_101_created_at = _ensure_installation(
@@ -887,8 +874,7 @@ def run_seed(*, extra_companies: int = 0) -> None:
             text("SELECT archived_at FROM trucks WHERE id = :tid"), {"tid": nile_t3_archived}
         ).scalar_one()
         if s104_status == "completed" and t3_archived is None:
-            truck_service.archive_truck(
-                session,
+            _services(session).trucks.archive_truck(
                 company_id=nile_id,
                 truck_id=nile_t3_archived,
                 admin_id=admin_id,
@@ -960,8 +946,7 @@ def run_seed(*, extra_companies: int = 0) -> None:
                     ts_utc = datetime(
                         day.year, day.month, day.day, hour, 0, 0, tzinfo=_CAIRO_TZ
                     ).astimezone(UTC)
-                    live_service.record_telemetry_reading_if_absent(
-                        session,
+                    _services(session).live.record_telemetry_reading_if_absent(
                         payload=TelemetryReadingCreate(
                             device_id=dev_101,
                             recorded_at=ts_utc,
@@ -972,8 +957,7 @@ def run_seed(*, extra_companies: int = 0) -> None:
                             warning_note="High temp spike" if temp_101 > Decimal("8.0") else None,
                         ),
                     )
-            live_service.record_telemetry_reading(
-                session,
+            _services(session).live.record_telemetry_reading(
                 payload=TelemetryReadingCreate(
                     device_id=dev_101,
                     recorded_at=now_utc,
@@ -1001,8 +985,7 @@ def run_seed(*, extra_companies: int = 0) -> None:
                     ts_utc = datetime(
                         day.year, day.month, day.day, hour, 0, 0, tzinfo=_CAIRO_TZ
                     ).astimezone(UTC)
-                    live_service.record_telemetry_reading_if_absent(
-                        session,
+                    _services(session).live.record_telemetry_reading_if_absent(
                         payload=TelemetryReadingCreate(
                             device_id=dev_102,
                             recorded_at=ts_utc,

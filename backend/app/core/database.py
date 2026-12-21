@@ -29,7 +29,7 @@ def _engine_for_url(database_url: str) -> Engine:
 def get_engine() -> Engine:
     """Return the runtime SQLAlchemy engine connected as ``maatora_app``."""
     settings = get_settings()
-    return _engine_for_url(settings.database_url.get_secret_value())
+    return _engine_for_url(settings.require_database_url())
 
 
 def get_session_factory() -> sessionmaker[Session]:

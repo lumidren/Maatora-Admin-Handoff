@@ -3,10 +3,9 @@
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Path, Query, status
-from sqlalchemy.orm import Session
 
 from app.actions.auth_actions import require_admin
-from app.core.database import get_db
+from app.actions.deps import get_services
 from app.schemas.auth_schemas import VerifiedSession
 from app.schemas.base import PaginatedResponse
 from app.schemas.shipment_schemas import (
@@ -16,7 +15,7 @@ from app.schemas.shipment_schemas import (
     ShipmentTransitionRequest,
     ShipmentUpdate,
 )
-from app.services import shipment_service
+from app.services.container import ServiceContainer
 
 router = APIRouter(prefix="/api/v1", tags=["shipments"])
 
@@ -26,15 +25,14 @@ _MAX_BIGINT = 9_223_372_036_854_775_807
 @router.get("/shipments", response_model=PaginatedResponse[ShipmentResponse])
 def list_all_shipments(
     _session_info: Annotated[VerifiedSession, Depends(require_admin())],
-    db: Annotated[Session, Depends(get_db)],
+    services: Annotated[ServiceContainer, Depends(get_services)],
     status_filter: Annotated[ShipmentStatusFilter, Query(alias="status")] = "all",
     search: Annotated[str | None, Query(max_length=100, pattern=r"^[^\x00]*$")] = None,
     page: Annotated[int, Query(ge=1, le=100_000)] = 1,
     page_size: Annotated[int, Query(ge=1, le=100)] = 25,
 ) -> PaginatedResponse[ShipmentResponse]:
     """List all shipments (including unassigned Drafts) newest-first."""
-    return shipment_service.list_shipments(
-        db,
+    return services.shipments.list_shipments(
         company_id=None,
         status=status_filter,
         search=search,
@@ -50,15 +48,14 @@ def list_all_shipments(
 def list_company_shipments(
     company_id: Annotated[int, Path(ge=1, le=_MAX_BIGINT)],
     _session_info: Annotated[VerifiedSession, Depends(require_admin())],
-    db: Annotated[Session, Depends(get_db)],
+    services: Annotated[ServiceContainer, Depends(get_services)],
     status_filter: Annotated[ShipmentStatusFilter, Query(alias="status")] = "all",
     search: Annotated[str | None, Query(max_length=100, pattern=r"^[^\x00]*$")] = None,
     page: Annotated[int, Query(ge=1, le=100_000)] = 1,
     page_size: Annotated[int, Query(ge=1, le=100)] = 25,
 ) -> PaginatedResponse[ShipmentResponse]:
     """List one company's shipments newest-first."""
-    return shipment_service.list_shipments(
-        db,
+    return services.shipments.list_shipments(
         company_id=company_id,
         status=status_filter,
         search=search,
@@ -71,11 +68,10 @@ def list_company_shipments(
 def create_shipment(
     payload: ShipmentCreate,
     session_info: Annotated[VerifiedSession, Depends(require_admin())],
-    db: Annotated[Session, Depends(get_db)],
+    services: Annotated[ServiceContainer, Depends(get_services)],
 ) -> ShipmentResponse:
     """Create a Draft or Planned shipment."""
-    return shipment_service.create_shipment(
-        db,
+    return services.shipments.create_shipment(
         payload=payload,
         admin_id=session_info.admin.id,
     )
@@ -85,10 +81,10 @@ def create_shipment(
 def get_shipment(
     shipment_id: Annotated[int, Path(ge=1, le=_MAX_BIGINT)],
     _session_info: Annotated[VerifiedSession, Depends(require_admin())],
-    db: Annotated[Session, Depends(get_db)],
+    services: Annotated[ServiceContainer, Depends(get_services)],
 ) -> ShipmentResponse:
     """Fetch one shipment with company, truck, driver, and installed device info."""
-    return shipment_service.get_shipment(db, shipment_id=shipment_id)
+    return services.shipments.get_shipment(shipment_id=shipment_id)
 
 
 @router.patch("/shipments/{shipment_id}", response_model=ShipmentResponse)
@@ -96,11 +92,10 @@ def update_shipment(
     shipment_id: Annotated[int, Path(ge=1, le=_MAX_BIGINT)],
     payload: ShipmentUpdate,
     session_info: Annotated[VerifiedSession, Depends(require_admin())],
-    db: Annotated[Session, Depends(get_db)],
+    services: Annotated[ServiceContainer, Depends(get_services)],
 ) -> ShipmentResponse:
     """Edit a Draft/Planned shipment or swap truck/driver on an In Progress shipment."""
-    return shipment_service.update_shipment(
-        db,
+    return services.shipments.update_shipment(
         shipment_id=shipment_id,
         payload=payload,
         admin_id=session_info.admin.id,
@@ -112,11 +107,10 @@ def transition_shipment(
     shipment_id: Annotated[int, Path(ge=1, le=_MAX_BIGINT)],
     payload: ShipmentTransitionRequest,
     session_info: Annotated[VerifiedSession, Depends(require_admin())],
-    db: Annotated[Session, Depends(get_db)],
+    services: Annotated[ServiceContainer, Depends(get_services)],
 ) -> ShipmentResponse:
     """Transition a shipment's status along allowed P008 rule 5 moves."""
-    return shipment_service.transition_shipment(
-        db,
+    return services.shipments.transition_shipment(
         shipment_id=shipment_id,
         payload=payload,
         admin_id=session_info.admin.id,

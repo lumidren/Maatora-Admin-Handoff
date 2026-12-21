@@ -5,11 +5,11 @@ from typing import Annotated, Any, Literal
 from fastapi import APIRouter, Depends, Path, Query, Request, status
 from fastapi.responses import FileResponse
 from pydantic import ValidationError
-from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import UploadFile as StarletteUploadFile
 
 from app.actions.auth_actions import apply_verified_session_cookie, require_admin
+from app.actions.deps import get_services
 from app.actions.file_upload import (
     ValidatedPdfUpload,
     build_pdf_file_response,
@@ -17,7 +17,6 @@ from app.actions.file_upload import (
     reject_unexpected_form_fields,
     validate_and_stream_pdf,
 )
-from app.core.database import get_db
 from app.core.errors import ValidationFailedError
 from app.schemas.auth_schemas import VerifiedSession
 from app.schemas.base import MAX_BIGINT, MAX_INT32, PaginatedResponse
@@ -31,7 +30,7 @@ from app.schemas.company_schemas import (
     ContractUpdate,
     SubscriptionResponse,
 )
-from app.services import company_service
+from app.services.container import ServiceContainer
 
 router = APIRouter(prefix="/api/v1/companies", tags=["companies"])
 
@@ -150,15 +149,14 @@ def _extract_optional_pdf(raw_pdf: Any) -> StarletteUploadFile | None:
 @router.get("", response_model=PaginatedResponse[CompanyListItemResponse])
 def list_companies(
     _verified: Annotated[VerifiedSession, Depends(require_admin(refresh_sliding=True))],
-    db: Annotated[Session, Depends(get_db)],
+    services: Annotated[ServiceContainer, Depends(get_services)],
     search: Annotated[str | None, Query(max_length=100, pattern=r"^[^\x00]*$")] = None,
     status_filter: Annotated[Literal["all", "active", "inactive"], Query(alias="status")] = "all",
     page: Annotated[int, Query(ge=1, le=100_000)] = 1,
     page_size: Annotated[int, Query(ge=1, le=100)] = 25,
 ) -> PaginatedResponse[CompanyListItemResponse]:
     """List companies sorted Active-first then A-Z with search and status filters."""
-    return company_service.list_companies(
-        db,
+    return services.companies.list_companies(
         search=search,
         status=status_filter,
         page=page,
@@ -170,20 +168,20 @@ def list_companies(
 def create_company(
     payload: CompanyCreate,
     verified: Annotated[VerifiedSession, Depends(require_admin(refresh_sliding=True))],
-    db: Annotated[Session, Depends(get_db)],
+    services: Annotated[ServiceContainer, Depends(get_services)],
 ) -> CompanyResponse:
     """Create a new company profile (no contract required on create)."""
-    return company_service.create_company(db, payload=payload, admin_id=verified.admin.id)
+    return services.companies.create_company(payload=payload, admin_id=verified.admin.id)
 
 
 @router.get("/{company_id}", response_model=CompanyResponse)
 def get_company(
     company_id: Annotated[int, Path(ge=1, le=MAX_BIGINT)],
     _verified: Annotated[VerifiedSession, Depends(require_admin(refresh_sliding=True))],
-    db: Annotated[Session, Depends(get_db)],
+    services: Annotated[ServiceContainer, Depends(get_services)],
 ) -> CompanyResponse:
     """Return one company profile (404 ``Company not found`` if missing)."""
-    return company_service.get_company(db, company_id=company_id)
+    return services.companies.get_company(company_id=company_id)
 
 
 @router.patch("/{company_id}", response_model=CompanyResponse)
@@ -191,11 +189,10 @@ def update_company(
     company_id: Annotated[int, Path(ge=1, le=MAX_BIGINT)],
     payload: CompanyUpdate,
     verified: Annotated[VerifiedSession, Depends(require_admin(refresh_sliding=True))],
-    db: Annotated[Session, Depends(get_db)],
+    services: Annotated[ServiceContainer, Depends(get_services)],
 ) -> CompanyResponse:
     """Partially update a company profile or Active/Inactive status with optimistic locking."""
-    return company_service.update_company(
-        db,
+    return services.companies.update_company(
         company_id=company_id,
         payload=payload,
         admin_id=verified.admin.id,
@@ -206,13 +203,12 @@ def update_company(
 def list_contracts(
     company_id: Annotated[int, Path(ge=1, le=MAX_BIGINT)],
     _verified: Annotated[VerifiedSession, Depends(require_admin(refresh_sliding=True))],
-    db: Annotated[Session, Depends(get_db)],
+    services: Annotated[ServiceContainer, Depends(get_services)],
     page: Annotated[int, Query(ge=1, le=100_000)] = 1,
     page_size: Annotated[int, Query(ge=1, le=100)] = 25,
 ) -> PaginatedResponse[ContractResponse]:
     """List one company's contracts newest-first."""
-    return company_service.list_contracts(
-        db,
+    return services.companies.list_contracts(
         company_id=company_id,
         page=page,
         page_size=page_size,
@@ -229,13 +225,13 @@ async def add_contract(
     company_id: Annotated[int, Path(ge=1, le=MAX_BIGINT)],
     request: Request,
     verified: Annotated[VerifiedSession, Depends(require_admin(refresh_sliding=True))],
-    db: Annotated[Session, Depends(get_db)],
+    services: Annotated[ServiceContainer, Depends(get_services)],
 ) -> ContractResponse:
     """Upload a mandatory PDF (<= 10 MB) and create a company contract atomically."""
     # Verify company exists BEFORE touching disk (tasks/T004 step 4).
-    await run_in_threadpool(company_service.get_company, db, company_id=company_id)
+    await run_in_threadpool(services.companies.get_company, company_id=company_id)
     # Close read transaction before streaming upload body so connection is not idle in transaction.
-    await run_in_threadpool(db.rollback)
+    await run_in_threadpool(services.repositories.uow.rollback)
 
     form = await request.form()
     try:
@@ -282,8 +278,7 @@ async def add_contract(
 
     try:
         return await run_in_threadpool(
-            company_service.add_contract,
-            db,
+            services.companies.add_contract,
             company_id=company_id,
             payload=contract_payload,
             file_id=saved_pdf.file_id,
@@ -307,18 +302,17 @@ async def update_contract(
     contract_id: Annotated[int, Path(ge=1, le=MAX_BIGINT)],
     request: Request,
     verified: Annotated[VerifiedSession, Depends(require_admin(refresh_sliding=True))],
-    db: Annotated[Session, Depends(get_db)],
+    services: Annotated[ServiceContainer, Depends(get_services)],
 ) -> ContractResponse:
     """Edit a company contract via multipart/form-data with optional replacement PDF."""
     # Verify contract belongs to company before writing any replacement PDF to disk.
     await run_in_threadpool(
-        company_service.get_contract_pdf_meta,
-        db,
+        services.companies.get_contract_pdf_meta,
         company_id=company_id,
         contract_id=contract_id,
     )
     # Close read transaction before streaming upload body so connection is not idle in transaction.
-    await run_in_threadpool(db.rollback)
+    await run_in_threadpool(services.repositories.uow.rollback)
 
     form = await request.form()
     saved_pdf: ValidatedPdfUpload | None = None
@@ -346,8 +340,7 @@ async def update_contract(
 
     try:
         return await run_in_threadpool(
-            company_service.update_contract,
-            db,
+            services.companies.update_contract,
             company_id=company_id,
             contract_id=contract_id,
             payload=contract_payload,
@@ -368,11 +361,10 @@ def get_contract_pdf(
     company_id: Annotated[int, Path(ge=1, le=MAX_BIGINT)],
     contract_id: Annotated[int, Path(ge=1, le=MAX_BIGINT)],
     verified: Annotated[VerifiedSession, Depends(require_admin(refresh_sliding=True))],
-    db: Annotated[Session, Depends(get_db)],
+    services: Annotated[ServiceContainer, Depends(get_services)],
 ) -> FileResponse:
     """Stream a company contract's PDF inline with hardened headers and sliding cookie refresh."""
-    stored_file = company_service.get_contract_pdf_meta(
-        db,
+    stored_file = services.companies.get_contract_pdf_meta(
         company_id=company_id,
         contract_id=contract_id,
     )
@@ -389,13 +381,12 @@ def get_contract_pdf(
 def list_subscriptions(
     company_id: Annotated[int, Path(ge=1, le=MAX_BIGINT)],
     _verified: Annotated[VerifiedSession, Depends(require_admin(refresh_sliding=True))],
-    db: Annotated[Session, Depends(get_db)],
+    services: Annotated[ServiceContainer, Depends(get_services)],
     page: Annotated[int, Query(ge=1, le=100_000)] = 1,
     page_size: Annotated[int, Query(ge=1, le=100)] = 25,
 ) -> PaginatedResponse[SubscriptionResponse]:
     """Return read-only paginated company subscriptions (P004 rules 3, 5, 6)."""
-    return company_service.list_subscriptions(
-        db,
+    return services.companies.list_subscriptions(
         company_id=company_id,
         page=page,
         page_size=page_size,

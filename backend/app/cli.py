@@ -14,9 +14,8 @@ import json
 import sys
 from collections.abc import Sequence
 
-from app.core.database import get_session_factory
 from app.core.errors import AppError
-from app.services import activity_service, auth_service, cleanup_service
+from app.services.container import open_services, run_cleanup_once
 
 
 def _read_password(*, from_stdin: bool) -> str:
@@ -30,11 +29,8 @@ def _read_password(*, from_stdin: bool) -> str:
 
 
 def _cmd_check_log_chain() -> int:
-    session = get_session_factory()()
-    try:
-        result = activity_service.verify_log_chain(session)
-    finally:
-        session.close()
+    with open_services() as services:
+        result = services.activity.verify_log_chain()
 
     latest = result.latest_hash if result.latest_hash is not None else "none"
     if result.ok:
@@ -50,7 +46,7 @@ def _cmd_check_log_chain() -> int:
 
 
 def _cmd_clean_up() -> int:
-    summary = cleanup_service.run_cleanup_once()
+    summary = run_cleanup_once()
     print(
         json.dumps(
             {
@@ -65,52 +61,42 @@ def _cmd_clean_up() -> int:
 
 
 def _cmd_create_admin(*, email: str, full_name: str, password_stdin: bool) -> int:
-    session = get_session_factory()()
     try:
         password = _read_password(from_stdin=password_stdin)
-        profile = auth_service.create_admin(
-            session,
-            full_name=full_name,
-            email=email,
-            password=password,
-        )
+        with open_services() as services:
+            profile = services.auth.create_admin(
+                full_name=full_name,
+                email=email,
+                password=password,
+            )
         print(f"Created admin id={profile.id} email={profile.email} full_name={profile.full_name}")
         return 0
     except (AppError, ValueError) as exc:
-        session.rollback()
         print(f"ERROR: {exc}", file=sys.stderr)
         return 1
-    finally:
-        session.close()
 
 
 def _cmd_deactivate_admin(*, email: str) -> int:
-    session = get_session_factory()()
     try:
-        profile = auth_service.deactivate_admin(session, email=email)
+        with open_services() as services:
+            profile = services.auth.deactivate_admin(email=email)
         print(f"Deactivated admin id={profile.id} email={profile.email}")
         return 0
     except (AppError, ValueError) as exc:
-        session.rollback()
         print(f"ERROR: {exc}", file=sys.stderr)
         return 1
-    finally:
-        session.close()
 
 
 def _cmd_set_password(*, email: str, password_stdin: bool) -> int:
-    session = get_session_factory()()
     try:
         password = _read_password(from_stdin=password_stdin)
-        profile = auth_service.set_password(session, email=email, password=password)
+        with open_services() as services:
+            profile = services.auth.set_password(email=email, password=password)
         print(f"Updated password for admin id={profile.id} email={profile.email}")
         return 0
     except (AppError, ValueError) as exc:
-        session.rollback()
         print(f"ERROR: {exc}", file=sys.stderr)
         return 1
-    finally:
-        session.close()
 
 
 def build_parser() -> argparse.ArgumentParser:

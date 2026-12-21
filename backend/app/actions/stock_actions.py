@@ -5,11 +5,11 @@ from typing import Annotated, Any, Literal
 from fastapi import APIRouter, Depends, Path, Query, Request, status
 from fastapi.responses import FileResponse
 from pydantic import ValidationError
-from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import UploadFile as StarletteUploadFile
 
 from app.actions.auth_actions import apply_verified_session_cookie, require_admin
+from app.actions.deps import get_services
 from app.actions.file_upload import (
     ValidatedPdfUpload,
     build_pdf_file_response,
@@ -17,7 +17,6 @@ from app.actions.file_upload import (
     reject_unexpected_form_fields,
     validate_and_stream_pdf,
 )
-from app.core.database import get_db
 from app.core.errors import ValidationFailedError
 from app.schemas.auth_schemas import VerifiedSession
 from app.schemas.base import MAX_BIGINT, MAX_INT32, PaginatedResponse
@@ -30,7 +29,7 @@ from app.schemas.stock_schemas import (
     PurchaseResponse,
     PurchaseUpdate,
 )
-from app.services import stock_service
+from app.services.container import ServiceContainer
 
 router = APIRouter(prefix="/api/v1", tags=["stock"])
 
@@ -170,13 +169,13 @@ def _extract_optional_receipt(raw_receipt: Any) -> StarletteUploadFile | None:
 @router.get("/purchases", response_model=PaginatedResponse[PurchaseResponse])
 def list_purchases(
     _verified: Annotated[VerifiedSession, Depends(require_admin(refresh_sliding=True))],
-    db: Annotated[Session, Depends(get_db)],
+    services: Annotated[ServiceContainer, Depends(get_services)],
     search: Annotated[str | None, Query(max_length=100, pattern=r"^[^\x00]*$")] = None,
     page: Annotated[int, Query(ge=1, le=100_000)] = 1,
     page_size: Annotated[int, Query(ge=1, le=100)] = 25,
 ) -> PaginatedResponse[PurchaseResponse]:
     """List hardware purchases newest-first."""
-    return stock_service.list_purchases(db, search=search, page=page, page_size=page_size)
+    return services.stock.list_purchases(search=search, page=page, page_size=page_size)
 
 
 @router.post(
@@ -189,11 +188,11 @@ def list_purchases(
 async def create_purchase(
     request: Request,
     verified: Annotated[VerifiedSession, Depends(require_admin(refresh_sliding=True))],
-    db: Annotated[Session, Depends(get_db)],
+    services: Annotated[ServiceContainer, Depends(get_services)],
 ) -> PurchaseResponse:
     """Record a single-model purchase via multipart/form-data with optional receipt PDF."""
     # Close auth read transaction before streaming upload body so connection is not idle in tx.
-    await run_in_threadpool(db.rollback)
+    await run_in_threadpool(services.repositories.uow.rollback)
     form = await request.form()
     saved_pdf: ValidatedPdfUpload | None = None
     try:
@@ -225,8 +224,7 @@ async def create_purchase(
 
     try:
         return await run_in_threadpool(
-            stock_service.create_purchase,
-            db,
+            services.stock.create_purchase,
             payload=payload,
             admin_id=verified.admin.id,
             receipt_file_id=saved_pdf.file_id if saved_pdf else None,
@@ -244,10 +242,10 @@ async def create_purchase(
 def get_purchase(
     purchase_id: Annotated[int, Path(ge=1, le=MAX_BIGINT)],
     _verified: Annotated[VerifiedSession, Depends(require_admin(refresh_sliding=True))],
-    db: Annotated[Session, Depends(get_db)],
+    services: Annotated[ServiceContainer, Depends(get_services)],
 ) -> PurchaseResponse:
     """Return one hardware purchase."""
-    return stock_service.get_purchase(db, purchase_id=purchase_id)
+    return services.stock.get_purchase(purchase_id=purchase_id)
 
 
 @router.patch(
@@ -259,13 +257,13 @@ async def update_purchase(
     purchase_id: Annotated[int, Path(ge=1, le=MAX_BIGINT)],
     request: Request,
     verified: Annotated[VerifiedSession, Depends(require_admin(refresh_sliding=True))],
-    db: Annotated[Session, Depends(get_db)],
+    services: Annotated[ServiceContainer, Depends(get_services)],
 ) -> PurchaseResponse:
     """Edit a hardware purchase via multipart/form-data with optional replacement receipt PDF."""
     # Verify purchase exists before writing any replacement PDF to disk.
-    await run_in_threadpool(stock_service.get_purchase, db, purchase_id=purchase_id)
+    await run_in_threadpool(services.stock.get_purchase, purchase_id=purchase_id)
     # Close read transaction before streaming upload body so connection is not idle in transaction.
-    await run_in_threadpool(db.rollback)
+    await run_in_threadpool(services.repositories.uow.rollback)
 
     form = await request.form()
     saved_pdf: ValidatedPdfUpload | None = None
@@ -294,8 +292,7 @@ async def update_purchase(
 
     try:
         return await run_in_threadpool(
-            stock_service.update_purchase,
-            db,
+            services.stock.update_purchase,
             purchase_id=purchase_id,
             payload=payload,
             admin_id=verified.admin.id,
@@ -314,10 +311,10 @@ async def update_purchase(
 def get_purchase_receipt(
     purchase_id: Annotated[int, Path(ge=1, le=MAX_BIGINT)],
     verified: Annotated[VerifiedSession, Depends(require_admin(refresh_sliding=True))],
-    db: Annotated[Session, Depends(get_db)],
+    services: Annotated[ServiceContainer, Depends(get_services)],
 ) -> FileResponse:
     """Stream a purchase's receipt PDF inline with hardened headers and cookie refresh."""
-    stored = stock_service.get_purchase_receipt_meta(db, purchase_id=purchase_id)
+    stored = services.stock.get_purchase_receipt_meta(purchase_id=purchase_id)
     file_resp = build_pdf_file_response(
         file_id=stored.id,
         original_name=stored.original_name,
@@ -330,7 +327,7 @@ def get_purchase_receipt(
 @router.get("/devices", response_model=PaginatedResponse[DeviceResponse])
 def list_devices(
     _verified: Annotated[VerifiedSession, Depends(require_admin(refresh_sliding=True))],
-    db: Annotated[Session, Depends(get_db)],
+    services: Annotated[ServiceContainer, Depends(get_services)],
     search: Annotated[str | None, Query(max_length=100, pattern=r"^[^\x00]*$")] = None,
     status_filter: Annotated[
         Literal["all", "in_stock", "installed", "fault", "archived"], Query(alias="status")
@@ -340,8 +337,7 @@ def list_devices(
     page_size: Annotated[int, Query(ge=1, le=100)] = 25,
 ) -> PaginatedResponse[DeviceResponse]:
     """List devices (All devices / Fault devices / Show archived)."""
-    return stock_service.list_devices(
-        db,
+    return services.stock.list_devices(
         search=search,
         status=status_filter,
         show_archived=show_archived,
@@ -354,20 +350,20 @@ def list_devices(
 def register_device(
     payload: DeviceCreate,
     verified: Annotated[VerifiedSession, Depends(require_admin(refresh_sliding=True))],
-    db: Annotated[Session, Depends(get_db)],
+    services: Annotated[ServiceContainer, Depends(get_services)],
 ) -> DeviceResponse:
     """Register one physical device from a purchase batch."""
-    return stock_service.register_device(db, payload=payload, admin_id=verified.admin.id)
+    return services.stock.register_device(payload=payload, admin_id=verified.admin.id)
 
 
 @router.get("/devices/{device_id}", response_model=DeviceResponse)
 def get_device(
     device_id: Annotated[int, Path(ge=1, le=MAX_BIGINT)],
     _verified: Annotated[VerifiedSession, Depends(require_admin(refresh_sliding=True))],
-    db: Annotated[Session, Depends(get_db)],
+    services: Annotated[ServiceContainer, Depends(get_services)],
 ) -> DeviceResponse:
     """Return one device."""
-    return stock_service.get_device(db, device_id=device_id)
+    return services.stock.get_device(device_id=device_id)
 
 
 @router.patch("/devices/{device_id}", response_model=DeviceResponse)
@@ -375,11 +371,10 @@ def update_device(
     device_id: Annotated[int, Path(ge=1, le=MAX_BIGINT)],
     payload: DeviceUpdate,
     verified: Annotated[VerifiedSession, Depends(require_admin(refresh_sliding=True))],
-    db: Annotated[Session, Depends(get_db)],
+    services: Annotated[ServiceContainer, Depends(get_services)],
 ) -> DeviceResponse:
     """Edit device code or serial_number with optimistic version locking."""
-    return stock_service.update_device(
-        db,
+    return services.stock.update_device(
         device_id=device_id,
         payload=payload,
         admin_id=verified.admin.id,
@@ -391,11 +386,10 @@ def mark_fault(
     device_id: Annotated[int, Path(ge=1, le=MAX_BIGINT)],
     payload: MarkFaultRequest,
     verified: Annotated[VerifiedSession, Depends(require_admin(refresh_sliding=True))],
-    db: Annotated[Session, Depends(get_db)],
+    services: Annotated[ServiceContainer, Depends(get_services)],
 ) -> DeviceResponse:
     """Mark a device Fault (with fault_on and required fault_note)."""
-    return stock_service.mark_fault(
-        db,
+    return services.stock.mark_fault(
         device_id=device_id,
         payload=payload,
         admin_id=verified.admin.id,
@@ -406,27 +400,27 @@ def mark_fault(
 def mark_repaired(
     device_id: Annotated[int, Path(ge=1, le=MAX_BIGINT)],
     verified: Annotated[VerifiedSession, Depends(require_admin(refresh_sliding=True))],
-    db: Annotated[Session, Depends(get_db)],
+    services: Annotated[ServiceContainer, Depends(get_services)],
 ) -> DeviceResponse:
     """Return a Fault device to In stock and clear fault_on/fault_note."""
-    return stock_service.mark_repaired(db, device_id=device_id, admin_id=verified.admin.id)
+    return services.stock.mark_repaired(device_id=device_id, admin_id=verified.admin.id)
 
 
 @router.delete("/devices/{device_id}", response_model=DeviceResponse)
 def archive_device(
     device_id: Annotated[int, Path(ge=1, le=MAX_BIGINT)],
     verified: Annotated[VerifiedSession, Depends(require_admin(refresh_sliding=True))],
-    db: Annotated[Session, Depends(get_db)],
+    services: Annotated[ServiceContainer, Depends(get_services)],
 ) -> DeviceResponse:
     """Archive an In stock or Fault device (refuses Installed with 409 DEVICE_INSTALLED)."""
-    return stock_service.archive_device(db, device_id=device_id, admin_id=verified.admin.id)
+    return services.stock.archive_device(device_id=device_id, admin_id=verified.admin.id)
 
 
 @router.post("/devices/{device_id}/restore", response_model=DeviceResponse)
 def restore_device(
     device_id: Annotated[int, Path(ge=1, le=MAX_BIGINT)],
     verified: Annotated[VerifiedSession, Depends(require_admin(refresh_sliding=True))],
-    db: Annotated[Session, Depends(get_db)],
+    services: Annotated[ServiceContainer, Depends(get_services)],
 ) -> DeviceResponse:
     """Restore an Archived device back to In stock."""
-    return stock_service.restore_device(db, device_id=device_id, admin_id=verified.admin.id)
+    return services.stock.restore_device(device_id=device_id, admin_id=verified.admin.id)

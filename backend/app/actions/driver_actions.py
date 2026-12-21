@@ -3,14 +3,13 @@
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Path, Query, status
-from sqlalchemy.orm import Session
 
 from app.actions.auth_actions import require_admin
-from app.core.database import get_db
+from app.actions.deps import get_services
 from app.schemas.auth_schemas import VerifiedSession
 from app.schemas.base import MAX_BIGINT, PaginatedResponse
 from app.schemas.driver_schemas import DriverCreate, DriverResponse, DriverUpdate
-from app.services import driver_service
+from app.services.container import ServiceContainer
 
 router = APIRouter(prefix="/api/v1/companies/{company_id}/drivers", tags=["drivers"])
 
@@ -19,15 +18,14 @@ router = APIRouter(prefix="/api/v1/companies/{company_id}/drivers", tags=["drive
 def list_company_drivers(
     company_id: Annotated[int, Path(ge=1, le=MAX_BIGINT)],
     _session_info: Annotated[VerifiedSession, Depends(require_admin())],
-    db: Annotated[Session, Depends(get_db)],
+    services: Annotated[ServiceContainer, Depends(get_services)],
     search: Annotated[str | None, Query(max_length=100, pattern=r"^[^\x00]*$")] = None,
     show_archived: Annotated[bool, Query()] = False,
     page: Annotated[int, Query(ge=1, le=100_000)] = 1,
     page_size: Annotated[int, Query(ge=1, le=100)] = 25,
 ) -> PaginatedResponse[DriverResponse]:
     """List one company's drivers ordered A-Z with name/phone search and archived toggle."""
-    return driver_service.list_drivers(
-        db,
+    return services.drivers.list_drivers(
         company_id=company_id,
         search=search,
         show_archived=show_archived,
@@ -41,11 +39,10 @@ def create_company_driver(
     company_id: Annotated[int, Path(ge=1, le=MAX_BIGINT)],
     payload: DriverCreate,
     session_info: Annotated[VerifiedSession, Depends(require_admin())],
-    db: Annotated[Session, Depends(get_db)],
+    services: Annotated[ServiceContainer, Depends(get_services)],
 ) -> DriverResponse:
     """Create a driver under ``company_id``."""
-    return driver_service.create_driver(
-        db,
+    return services.drivers.create_driver(
         company_id=company_id,
         payload=payload,
         admin_id=session_info.admin.id,
@@ -58,11 +55,10 @@ def update_company_driver(
     driver_id: Annotated[int, Path(ge=1, le=MAX_BIGINT)],
     payload: DriverUpdate,
     session_info: Annotated[VerifiedSession, Depends(require_admin())],
-    db: Annotated[Session, Depends(get_db)],
+    services: Annotated[ServiceContainer, Depends(get_services)],
 ) -> DriverResponse:
     """Update an active driver with optimistic ``version`` locking."""
-    return driver_service.update_driver(
-        db,
+    return services.drivers.update_driver(
         company_id=company_id,
         driver_id=driver_id,
         payload=payload,
@@ -75,12 +71,11 @@ def archive_company_driver(
     company_id: Annotated[int, Path(ge=1, le=MAX_BIGINT)],
     driver_id: Annotated[int, Path(ge=1, le=MAX_BIGINT)],
     session_info: Annotated[VerifiedSession, Depends(require_admin())],
-    db: Annotated[Session, Depends(get_db)],
+    services: Annotated[ServiceContainer, Depends(get_services)],
     confirm: Annotated[bool, Query()] = False,
 ) -> DriverResponse:
     """Soft-delete (archive) a driver."""
-    return driver_service.archive_driver(
-        db,
+    return services.drivers.archive_driver(
         company_id=company_id,
         driver_id=driver_id,
         admin_id=session_info.admin.id,
@@ -93,11 +88,10 @@ def restore_company_driver(
     company_id: Annotated[int, Path(ge=1, le=MAX_BIGINT)],
     driver_id: Annotated[int, Path(ge=1, le=MAX_BIGINT)],
     session_info: Annotated[VerifiedSession, Depends(require_admin())],
-    db: Annotated[Session, Depends(get_db)],
+    services: Annotated[ServiceContainer, Depends(get_services)],
 ) -> DriverResponse:
     """Restore an archived driver."""
-    return driver_service.restore_driver(
-        db,
+    return services.drivers.restore_driver(
         company_id=company_id,
         driver_id=driver_id,
         admin_id=session_info.admin.id,

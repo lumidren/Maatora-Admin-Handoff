@@ -4,13 +4,12 @@ from collections.abc import Callable
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Request, Response, status
-from sqlalchemy.orm import Session
 
-from app.core.database import get_db
+from app.actions.deps import get_services
 from app.core.errors import UnauthenticatedError
 from app.core.settings import get_settings
 from app.schemas.auth_schemas import AdminProfileResponse, LoginRequest, VerifiedSession
-from app.services import auth_service
+from app.services.container import ServiceContainer
 
 AUTH_COOKIE_NAME = "maatora_access_token"
 _NON_SAME_ORIGIN_FETCH_SITES = frozenset({"cross-site", "same-site"})
@@ -80,7 +79,7 @@ def require_admin(*, refresh_sliding: bool = True) -> Callable[..., VerifiedSess
     def _dependency(
         request: Request,
         response: Response,
-        db: Annotated[Session, Depends(get_db)],
+        services: Annotated[ServiceContainer, Depends(get_services)],
     ) -> VerifiedSession:
         raw_token, from_cookie = extract_raw_token(request)
         if raw_token is None:
@@ -92,8 +91,7 @@ def require_admin(*, refresh_sliding: bool = True) -> Callable[..., VerifiedSess
             if sec_fetch_site in _NON_SAME_ORIGIN_FETCH_SITES:
                 should_refresh = False
 
-        verified = auth_service.verify_session(
-            db,
+        verified = services.auth.verify_session(
             token=raw_token,
             refresh_sliding=should_refresh,
         )
@@ -111,10 +109,10 @@ def login(
     payload: LoginRequest,
     request: Request,
     response: Response,
-    db: Annotated[Session, Depends(get_db)],
+    services: Annotated[ServiceContainer, Depends(get_services)],
 ) -> AdminProfileResponse:
     """Authenticate an admin and issue an HttpOnly SameSite=Lax JWT cookie."""
-    result = auth_service.login(db, email=payload.email, password=payload.password)
+    result = services.auth.login(email=payload.email, password=payload.password)
     request.state.admin_id = result.admin.id
     response.headers["Cache-Control"] = "no-store"
     set_auth_cookie(response, result.token)
@@ -125,10 +123,10 @@ def login(
 def logout(
     response: Response,
     verified: Annotated[VerifiedSession, Depends(require_admin(refresh_sliding=False))],
-    db: Annotated[Session, Depends(get_db)],
+    services: Annotated[ServiceContainer, Depends(get_services)],
 ) -> None:
     """Revoke the current session until its 12-hour hard cap and clear the auth cookie."""
-    auth_service.logout(db, verified=verified)
+    services.auth.logout(verified=verified)
     response.headers["Cache-Control"] = "no-store"
     _clear_auth_cookie(response)
 
