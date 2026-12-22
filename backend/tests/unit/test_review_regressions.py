@@ -288,6 +288,7 @@ def test_moved_device_does_not_leak_previous_company_telemetry(
             device_status="ok",
         )
     )
+    time.sleep(0.01)  # The removal is strictly after the reading, even on a coarse clock.
     services.installations.remove_device(
         device_id=dev_id,
         payload=DeviceRemoveRequest(
