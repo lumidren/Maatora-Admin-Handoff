@@ -29,6 +29,66 @@ PostgreSQL `18.6` with SQLAlchemy `2.1.10` and Alembic `1.20.1` (`tdrs/T002`). I
 
 *Full vector SVG ([`figures/erd.svg`](figures/erd.svg)) showing all 17 tables, every column/type/key/nullability marker, and all 24 foreign-key relationships in Crow's Foot notation with explicit cardinality labels (`1:1`, `1:0..1`, `1:N`, `0..1:N`, `0..1:0..1`).*
 
+### Every relationship explained
+
+All 24 foreign keys, read from the migrated database. Every one is `ON DELETE RESTRICT`.
+
+| From | To | Kind | Meaning |
+| --- | --- | --- | --- |
+| `contracts.company_id` | `companies` | many to one | A company can sign several contracts over time (`P004`) |
+| `contracts.pdf_file_id` | `stored_files` | one to one | Every contract has its own signed PDF |
+| `trucks.company_id` | `companies` | many to one | A truck belongs to one company and never moves (`P005` rule 2) |
+| `trucks.archived_by` | `admin_users` | many to optional one | Who deleted (archived) the truck |
+| `drivers.company_id` | `companies` | many to one | A driver record belongs to one company |
+| `drivers.archived_by` | `admin_users` | many to optional one | Who deleted (archived) the driver |
+| `purchases.receipt_file_id` | `stored_files` | optional one to one | A purchase can have a receipt PDF (`P009` rule 6) |
+| `devices.purchase_id` | `purchases` | many to one | The purchase each device came from |
+| `devices.archived_by` | `admin_users` | many to optional one | Who archived the device |
+| `device_installations.device_id` | `devices` | many to one | A device's installation history; only one can be active |
+| `device_installations (company_id, truck_id)` | `trucks` | many to one | The truck it was fitted in, which must be the same company's |
+| `subscriptions (company_id, installation_id)` | `device_installations` | one to one | Each installation has one monthly subscription (`P004` rule 3) |
+| `alerts (company_id, installation_id)` | `device_installations` | zero or one to one | An installation that ended in a fault has one alert (`P014`) |
+| `alerts.acknowledged_by` | `admin_users` | many to optional one | Who acknowledged the alert |
+| `shipments.company_id` | `companies` | many to optional one | Empty only while a shipment has no company yet (`P008` rule 2) |
+| `shipments (company_id, truck_id)` | `trucks` | many to optional one | The truck, which must be the shipment company's |
+| `shipments (company_id, driver_id)` | `drivers` | many to optional one | The driver, who must be the shipment company's |
+| `shipments.cancelled_by` | `admin_users` | many to optional one | Who cancelled the shipment (`P008` rule 6) |
+| `telemetry_readings.device_id` | `devices` | many to one | The readings each device sent |
+| `live_view_visits.shipment_id` | `shipments` | many to one | Which shipment's live data was opened |
+| `live_view_visits.admin_id` | `admin_users` | many to one | Who opened it |
+| `stored_files.uploaded_by` | `admin_users` | many to one | Who uploaded the PDF |
+| `activity_log.admin_id` | `admin_users` | many to optional one | Who did the action; empty for clean-up, CLI commands and sign-ins with an unknown email |
+| `activity_log.company_id` | `companies` | many to optional one | The company the action was about, if any |
+
+`revoked_tokens` and `sign_in_attempts` link to nothing: the first holds signed-out session ids, the second counts wrong sign-ins for any typed email, even one with no account.
+
+## Changes to the reference schema
+
+The deck's reference model (slide 14) was the starting point: 11 tables. Ours has 17.
+
+| Reference model | Ours | Reason |
+| --- | --- | --- |
+| `payments`, and `amount due` on `subscriptions` | No `payments` table; `subscriptions.monthly_amount` stays empty | The owner will decide later how payments work (`P004` rule 6) |
+| `subscriptions` per company | One per installation | The owner's answer: per device, per month (`Q5`, `P004` rule 3) |
+| `hardware_purchases` | `purchases`, with `model`, `received_by`, `supplier` and `total_cost` | Shorter name, and the purchase history must show who received the devices (`P009` rule 6) |
+| `devices.purchase` optional | Required | Every device in stock can be traced to its purchase (`P009`) |
+| `device_installations`: device, truck, installer, dates | Also `company_id`, who removed it and `end_reason` | Keeps the truck inside its company, and records who took the device out (`P007` rule 7) |
+| `contracts.pdf` | `pdf_file_id` pointing to `stored_files` | One place for file name, type, size and who uploaded it, shared with receipts (`tdrs/T003`) |
+| (none) | `alerts` | Device faults per company (`P014`) |
+| (none) | `telemetry_readings`, `live_view_visits` | Live data, and logging who opened it (`P011`, `tdrs/T005`) |
+| (none) | `activity_log` | Every change is logged and can't be edited (`P013`, `tdrs/T009`) |
+| (none) | `revoked_tokens`, `sign_in_attempts` | Real sign-out, and a lock after 5 wrong passwords (`P002`, `tdrs/T004`) |
+
+The gaps the deck listed as known:
+
+| Known gap | How it's closed |
+| --- | --- |
+| `updated_at` | On every table admins edit, with a `version` number that refuses a stale save |
+| Status enums | `text` with a `CHECK` list, so adding a status is a small migration |
+| Who terminated a shipment | `cancelled_by`, `cancelled_at` and `cancel_reason` on `shipments` (`P008` rule 6) |
+| Multi-product purchases | One model per purchase; two models are two purchases (`P009` rule 6) |
+| Draft rule (`Q1`) | A Draft may have no company, but then no truck or driver; a `CHECK` enforces it (`P008` rule 2) |
+
 ## Tables, in migration order
 
 Each task adds its own Alembic migration on top of the empty `0001_baseline` (`tasks/T001`), in the order of the task dependencies. `tasks/T005`, `tasks/T006` and `tasks/T011` don't depend on each other: whoever merges second sets their migration's `down_revision` to the current head. Every migration also runs the grants shown with its tables.
@@ -554,5 +614,4 @@ No spec covered these, so Omar decided them on 19 Dec 2026 and synced them into 
 
 ## Open points
 
-- Groom `tasks/T002`–`tasks/T014` so each task's Database step and layer references match this Accepted schema.
 - Flag the 19 Dec rule additions in `P004`, `P005`, `P007`, and `P011` for lumidren's review.
