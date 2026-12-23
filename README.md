@@ -13,7 +13,7 @@ Built specs first: PRDs, then TDRs, then architecture, database and design syste
 | Tasks | [engineering/tasks/](engineering/tasks/) T001–T014 | All 14 Done, every acceptance check ticked |
 | Database | [engineering/database.md](engineering/database.md), [ERD](engineering/figures/erd.svg), [backend/alembic/](backend/alembic/) | 17 tables built by the team for the new system (`Q7`), applied by 10 Alembic migrations |
 | Demo data | [backend/seed/](backend/seed/) | Idempotent seed plus a sample live-telemetry generator |
-| Quality gates | backend: ruff, mypy, pytest (89 passing); frontend: tsc, ESLint, Prettier, Vitest (94 passing), `check:tokens` | All pass |
+| Quality gates | backend: ruff, mypy, pytest (195 passing: 109 with no database, 86 on PostgreSQL); frontend: tsc, ESLint, Prettier, Vitest (94 passing), `check:tokens` | All pass |
 
 ## Phase 1 hand-in (16 Dec 2026)
 
