@@ -1,6 +1,6 @@
 """Review-finding regressions, re-run on the in-memory backend (no PostgreSQL).
 
-Ported from the teammate's DI branch (commit 59bf2cf) onto the real Phase 2 API: manual
+Ported from Omar's dependency injection work onto the real Phase 2 API: manual
 validation is 422 not 500, concurrent writers never fork the hash chain, a moved device never
 leaks the previous company's telemetry, stale versions are refused even on no-op PATCHes,
 multipart edge cases leave no orphan files, and an expired lockout resets the counter.
