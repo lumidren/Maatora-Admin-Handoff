@@ -15,9 +15,11 @@ export function useLiveReading(shipmentId: number, enabled: boolean) {
   return useQuery({
     queryKey: ["shipment", shipmentId, "live"],
     queryFn: async ({ signal }) => {
+      // In development React mounts the panel twice, and the first request is aborted at once.
+      // Waiting a moment means it is never sent, so one visit writes one log entry.
+      await new Promise((resolve) => setTimeout(resolve));
+      signal.throwIfAborted();
       const opened = firstCall.current;
-      // Cleared before sending: if this request is aborted (React re-mounting the panel), the
-      // retry mustn't log "live data opened" a second time.
       firstCall.current = false;
       return api<LiveReading>(`/shipments/${shipmentId}/live`, {
         query: { opened: opened ? true : undefined },

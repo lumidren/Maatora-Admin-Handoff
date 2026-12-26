@@ -1,6 +1,7 @@
 // tasks/T009 · P011: the live panel's request and what it shows.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen } from "@testing-library/react";
+import { StrictMode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { LiveReading } from "@/api/types";
@@ -62,6 +63,21 @@ describe("LiveReadingPanel", () => {
     const [url, init] = fetchMock.mock.calls[0]!;
     expect(String(url)).toBe("/api/v1/shipments/1/live?opened=true");
     expect((init?.headers as Record<string, string>)["X-Requested-With"]).toBe("fetch");
+  });
+
+  it("sends one request per visit when React mounts it twice in development", async () => {
+    const fetchMock = stub(base);
+    render(
+      <StrictMode>
+        <QueryClientProvider client={new QueryClient()}>
+          <LiveReadingPanel shipmentId={1} />
+        </QueryClientProvider>
+      </StrictMode>,
+    );
+    expect(await screen.findByText("9 °C")).toBeInTheDocument();
+    expect(fetchMock.mock.calls.map(([url]) => String(url))).toEqual([
+      "/api/v1/shipments/1/live?opened=true",
+    ]);
   });
 
   it("shows both Offline and Out of range when both hold", async () => {
