@@ -13,7 +13,7 @@
 | **Switch** | `switch` | Off `border` track, on `primary` (black) track; the label sits to its right. | Radix: `role="switch"` with `aria-checked`; Space toggles it. | "Show archived" (P005, P006, P009) |
 | **Select** | `select` | Same frame as Input. Lists only valid choices (only the company's trucks, P005). | Radix: arrow keys, type to jump, Escape closes. | Shipment form, filters |
 | **Date and time picker** | `calendar` + `popover` | Shows "10 Dec 2026"; time typed as 24-hour. *Our changes (21 Dec 2026):* the `popover` is the shadcn wrapper on Radix Popover (`components/ui/popover.tsx`, `rounded-lg`, `shadow-overlay`); the calendar grid is our own (`components/ui/calendar.tsx`) because shadcn's needs a package T006 doesn't list. Weeks start on Saturday; today has a `border` ring, the picked day is `primary`; days outside the allowed range are dimmed and can't be picked. `DatePicker` keeps the value as `YYYY-MM-DD` and optional fields get a Clear button; `DateTimePicker` adds a 24-hour `HH:mm` box and keeps `YYYY-MM-DDTHH:mm` (`components/DatePicker.tsx`). | Keyboard navigable calendar grid: arrows move a day or a week, Home/End the week, PageUp/PageDown a month (Shift: a year), Enter picks, Escape closes and focus returns to the button. Each day is read as "10 December 2026"; the field's label names the button and the picked date is its description. | Company and contract dates, installations, removals, faults, purchases, shipments, Activity log filters |
-| **Table** | `table` | 44 px rows, `divider` lines, `muted` header, `tabular-nums` for numbers; sortable headers show an arrow. | Real `<table>` with `<th scope>`; sort state in `aria-sort`. | Every list |
+| **Table** | `table` | 44 px rows, `divider` lines, `muted` header, `tabular-nums` for numbers. Lists come sorted from the server, so headers aren't clickable. | Real `<table>` with `<th scope>`. | Every list |
 | **Tabs** | `tabs` | Underline style: the active tab has a 2 px `foreground` line, others `muted-foreground`. | Radix: arrow keys move between tabs. | Company page sections (P003) |
 | **Card** | `card` | Flat: `muted` background or a `divider` outline, `rounded-lg`, no shadow. | Plain region; heading inside it. | Stat cards, profile blocks |
 | **Badge** | `badge` | `success`, `warning`, `destructive`, `neutral`: subtle background with dark text, `rounded-sm`, sentence case. | Status is written as a word, never shown by colour alone. | Statuses, Active or Inactive |
@@ -22,7 +22,6 @@
 | **Skeleton** | `skeleton` | `muted` blocks shaped like the content. | Hidden from screen readers; the region is marked busy. | Loading states |
 | **Chart** | `chart` (Recharts) | Bar chart in `chart-1`; grid lines `divider`; no 3D, no gradients. | A visually hidden table repeats the numbers for screen readers. | 7-day activity (P010) |
 | **Dropdown menu** | `dropdown-menu` | Row actions (Edit, Delete) behind a "More" button. | Radix: full keyboard support. | Table rows |
-| **Tooltip** | `tooltip` | Short hints only, never the only place for important text. | Opens on focus as well as hover. | Icon buttons |
 
 ## Layout shell
 
